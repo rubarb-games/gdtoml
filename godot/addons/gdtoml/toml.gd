@@ -15,7 +15,7 @@ func parse_file(p_reader: TomlReader, p_paths: Array[String]) -> int:
 
 func to_vec2(arr: Array[float]) -> Vector2:
 	if arr.size() != 2:
-		Vector2.ZERO
+		return Vector2.ZERO
 	return Vector2(arr[0], arr[1])
 
 func from_vec2(vec: Vector2) -> Array:
@@ -23,7 +23,7 @@ func from_vec2(vec: Vector2) -> Array:
 
 func to_vec2i(arr: Array[int]) -> Vector2i:
 	if arr.size() != 2:
-		Vector2i.ZERO
+		return Vector2i.ZERO
 	return Vector2i(arr[0], arr[1])
 
 func from_vec2i(vec: Vector2i) -> Array:
@@ -31,7 +31,7 @@ func from_vec2i(vec: Vector2i) -> Array:
 
 func as_vec3(arr: Array[float]) -> Vector3:
 	if arr.size() != 3:
-		Vector3.ZERO
+		return Vector3.ZERO
 	return Vector3(arr[0], arr[1], arr[2])
 
 func from_vec3(vec: Vector3) -> Array:
@@ -39,7 +39,7 @@ func from_vec3(vec: Vector3) -> Array:
 
 func as_vec3i(arr: Array[int]) -> Vector3i:
 	if arr.size() != 3:
-		Vector3i.ZERO
+		return Vector3i.ZERO
 	return Vector3i(arr[0], arr[1], arr[2])
 
 func from_vec3i(vec: Vector3i) -> Array:
