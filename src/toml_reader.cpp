@@ -44,13 +44,15 @@ void TomlReader::enable_log(const bool val) {
 }
 
 bool TomlReader::try_parse(const String& p_content) {
+    doc.clear();
+    has_doc = false;
+
     CharString utf8 = p_content.utf8();
     toml::parse_result result = toml::parse(std::string_view(utf8.get_data(), utf8.length()));
 
     if (!result) {
         if (log_enabled) {
-            std::string s(result.error().description());
-            log("Could not parse content: {}", s);
+            log("Could not parse content: {}", result.error().description());
         }
         return false;
     }
