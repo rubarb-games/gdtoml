@@ -145,6 +145,14 @@ inline bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_t
     for (int64_t i = 0; i < keys.size(); ++i) {
         Variant key = keys[i];
         Variant value = dictionary[key];
+        Variant::Type key_type = key.get_type();
+        
+        if (key_type != Variant::STRING 
+            && key_type != Variant::STRING_NAME 
+            && key_type != Variant::INT
+            && key_type != Variant::FLOAT) {
+            continue;
+        }
 
         std::string key_str = to_str(key);
         switch (value.get_type()) {
