@@ -13,7 +13,6 @@
 
 #include "fmt/format.h"
 
-#define TOML_EXCEPTIONS 0
 #include "toml++/toml.hpp"
 
 #include "utils.h"

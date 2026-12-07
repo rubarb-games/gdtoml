@@ -6,7 +6,6 @@
 #include "godot_cpp/variant/dictionary.hpp"
 #include "godot_cpp/variant/variant.hpp"
 
-#define TOML_EXCEPTIONS 0
 #include "toml++/toml.hpp"
 
 #include "utils.h"
