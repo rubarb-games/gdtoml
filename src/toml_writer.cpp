@@ -70,7 +70,7 @@ bool TomlWriter::set_array(const String& p_path, const Array& p_array) {
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, array);
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, std::move(array));
 }
 
 // Table
@@ -81,5 +81,5 @@ bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary)
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, table);
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, std::move(table));
 }

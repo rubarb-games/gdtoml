@@ -49,7 +49,7 @@ static std::optional<std::reference_wrapper<toml::table>> create_path(
     const toml::path& path
     ) {
     
-    if (!path || path.empty()) {
+    if (path.empty()) {
         return std::nullopt;
     }
 
@@ -98,8 +98,8 @@ static std::optional<std::reference_wrapper<toml::table>> create_path(
 
 // TODO: return an error code, to enable more informative logging on the calling side
 template <typename T>
-static bool inject_value(toml::table& doc, const toml::path& path, T&& value) {
-    if (!path || path.empty()) {
+static bool inject_value(toml::table& doc, const toml::path& path, T value) {
+    if (path.empty()) {
         return false;
     }
 
@@ -120,16 +120,9 @@ static bool inject_value(toml::table& doc, const toml::path& path, T&& value) {
     auto& table = parent->get();
     const auto& key = leaf.key();
 
-    if (table.contains(key)) {
-        return false;
-    }
-
-    // Emplace a new value at key, if it doesn't already exist
-    auto result = table.emplace(key, value);
-    // result is an iterator. result.first points to the position where
-    // the value was inserted. result.second is a boolean that indicates
-    // whether the emplacement was successful or not.
-    return result.second;
+    // insert() inserts only if the key is not already present.
+    // .second returns true when insert succeeded
+    return table.insert(key, std::move(value)).second;
 }
 
 static bool array_to_toml(const Array& array, toml::array& toml_array) {
