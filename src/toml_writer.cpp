@@ -23,7 +23,7 @@ void TomlWriter::_bind_methods() {
 }
 
 TomlWriter::TomlWriter() {
-    tbl = std::make_unique<toml::table>();
+    tbl = toml::table{};
 }
 
 void TomlWriter::enable_log(const bool val) {
@@ -32,7 +32,7 @@ void TomlWriter::enable_log(const bool val) {
 
 String TomlWriter::serialize(bool prune = true) {
     if (prune) {
-        tbl->prune();
+        tbl.prune();
     }
 
     toml::format_flags flags = 
@@ -40,26 +40,26 @@ String TomlWriter::serialize(bool prune = true) {
         toml::format_flags::allow_multi_line_strings;
 
     std::ostringstream stream;
-    stream << toml::toml_formatter{ *tbl, flags };
+    stream << toml::toml_formatter{ tbl, flags };
     return utils::to_string(stream.str());
 }
 
 // Basic data types
 
 bool TomlWriter::set_string(const String& p_path, const String& p_value) {
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, utils::to_str(p_value));
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, utils::to_str(p_value));
 }
 
 bool TomlWriter::set_int(const String& p_path, const int& p_value) {
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, static_cast<int64_t>(p_value));
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<int64_t>(p_value));
 }
 
 bool TomlWriter::set_float(const String& p_path, const float& p_value) {
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, static_cast<double>(p_value));
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<double>(p_value));
 }
 
 bool TomlWriter::set_bool(const String& p_path, const bool& p_value) {
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, static_cast<bool>(p_value));
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<bool>(p_value));
 }
 
 // Array
@@ -70,7 +70,7 @@ bool TomlWriter::set_array(const String& p_path, const Array& p_array) {
         return false;
     }
 
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, array);
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, array);
 }
 
 // Table
@@ -81,5 +81,5 @@ bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary)
         return false;
     }
 
-    return utils::inject_value(*tbl, toml::path{ utils::to_str(p_path) }, table);
+    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, table);
 }

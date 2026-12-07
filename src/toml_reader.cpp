@@ -30,6 +30,7 @@ void TomlReader::_bind_methods() {
 
 TomlReader::TomlReader() {
     log_enabled = false;
+    has_doc = false;
 }
 
 void TomlReader::enable_log(const bool val) {
@@ -49,26 +50,19 @@ bool TomlReader::try_parse(const String& p_content) {
         return false;
     }
 
-    doc = std::make_unique<toml::table>(std::move(result).table());
-    return true;
-}
-
-bool TomlReader::doc_ok() const {
-    if (!doc) {
-        log("No valid TOML document. Run try_parse first.");
-        return false;
-    }
+    doc = std::move(result).table();
+    has_doc = true;
     return true;
 }
 
 bool TomlReader::exists(const String& p_path) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return false;
     }
 
     const std::string path = utils::to_str(p_path);
-    // if (doc->at_path(p_path).node() == nullptr) {
-    if (doc->at_path(path).type() == toml::node_type::none) {
+    // if (doc.at_path(p_path).node() == nullptr) {
+    if (doc.at_path(path).type() == toml::node_type::none) {
         log("TOML document does not contain path '{}'.", path);
         return false;
     }
@@ -79,7 +73,7 @@ bool TomlReader::exists(const String& p_path) const {
 // String
 
 String TomlReader::get_string(const String& p_path, const String& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
@@ -89,12 +83,12 @@ String TomlReader::get_string(const String& p_path, const String& p_default) con
 }
 
 TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedArray<String>& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
         log("Path '{}' was found, but it's not an array.", path);
@@ -122,7 +116,7 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
 // int
 
 int64_t TomlReader::get_int(const String& p_path, const int64_t& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
@@ -131,12 +125,12 @@ int64_t TomlReader::get_int(const String& p_path, const int64_t& p_default) cons
 }
 
 TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArray<int64_t>& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
         log("Path '{}' was found, but it's not an array.", path);
@@ -163,7 +157,7 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
 // float
 
 float TomlReader::get_float(const String& p_path, const float& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
@@ -172,12 +166,12 @@ float TomlReader::get_float(const String& p_path, const float& p_default) const 
 }
 
 TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArray<float>& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
         log("Path '{}' was found, but it's not an array.", path);
@@ -204,7 +198,7 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
 // bool
 
 bool TomlReader::get_bool(const String& p_path, const bool& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
@@ -213,12 +207,12 @@ bool TomlReader::get_bool(const String& p_path, const bool& p_default) const {
 }
 
 TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray<bool>& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
         log("Path '{}' was found, but it's not an array.", path);
@@ -245,12 +239,12 @@ TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray
 // array
 
 Array TomlReader::get_array(const String& p_path, const Array& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
         log("Path '{}' was found, but it's not an array.", path);
@@ -268,12 +262,12 @@ Array TomlReader::get_array(const String& p_path, const Array& p_default) const 
 // dictionary
 
 Dictionary TomlReader::get_table(const String& p_path, const Dictionary& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
         log("Path '{}' was found, but it's not a table.", path);
@@ -284,12 +278,12 @@ Dictionary TomlReader::get_table(const String& p_path, const Dictionary& p_defau
 }
 
 TypedArray<String> TomlReader::get_table_keys(const String& p_path, const TypedArray<String>& p_default) const {
-    if (!doc_ok()) {
+    if (!has_doc) {
         return p_default;
     }
 
     const std::string& path = utils::to_str(p_path);
-    toml::node_view<toml::node> node = doc->at_path(path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
         log("Path '{}' was found, but it's not a table.", path);

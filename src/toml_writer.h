@@ -19,7 +19,7 @@ class TomlWriter : public RefCounted {
     GDCLASS(TomlWriter, RefCounted)
 
 private:
-    std::unique_ptr<toml::table> tbl;
+    toml::table tbl;
     bool log_enabled;
 
     template<typename... Args>

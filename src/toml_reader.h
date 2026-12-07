@@ -24,10 +24,10 @@ class TomlReader : public RefCounted {
     GDCLASS(TomlReader, RefCounted)
 
 private:
-    std::unique_ptr<toml::table> doc;
+    toml::table doc;
+    bool has_doc;
 
     bool log_enabled;
-    bool doc_ok() const;
 
     template<typename... Args>
     void log(fmt::format_string<Args...> format, Args&&... args) const {
@@ -39,7 +39,11 @@ private:
 
     template<typename T>
     T get_value(const std::string& path, const T& default_val) const {
-        toml::node_view<toml::node> node = doc->at_path(path);
+        if (!has_doc) {
+            return default_val;
+        }
+
+        toml::node_view<const toml::node> node = doc.at_path(path);
 
         if (node.type() == toml::node_type::none) {
             log("Path '{}' was not found", path);
