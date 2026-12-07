@@ -29,6 +29,11 @@ TomlWriter::TomlWriter() {
 
 void TomlWriter::enable_log(const bool val) {
     log_enabled = val;
+    if (log_enabled) {
+        log("Enable logging");
+    } else {
+        log("Disable logging");
+    }
 }
 
 String TomlWriter::serialize(bool prune = true) {

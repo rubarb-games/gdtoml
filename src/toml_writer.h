@@ -24,9 +24,7 @@ private:
 
     template<typename... Args>
     void log(fmt::format_string<Args...> format, Args&&... args) const {
-        if (!log_enabled) { return; }
-        std::string msg = fmt::format(format, std::forward<Args>(args)...);
-        std::string s = fmt::format("[gdtoml.toml_writer] {}", msg);
+        std::string s = "[gdtoml.toml_writer] " + fmt::format(format, std::forward<Args>(args)...);
         UtilityFunctions::print(utils::to_string(s));
     }
 

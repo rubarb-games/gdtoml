@@ -4,6 +4,7 @@
 #include "toml++/impl/node_view.hpp"
 #include <cstdint>
 
+#include "toml++/impl/parse_error.hpp"
 #include "utils.h"
 
 void TomlReader::_bind_methods() {
@@ -52,7 +53,8 @@ bool TomlReader::try_parse(const String& p_content) {
 
     if (!result) {
         if (log_enabled) {
-            log("Could not parse content: {}", result.error().description());
+            const toml::parse_error& err = result.error();
+            log("Could not parse content at lien {}, column {}: {}", err.source().begin.line, err.source().begin.column, err.description());
         }
         return false;
     }
