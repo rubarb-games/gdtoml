@@ -83,9 +83,7 @@ String TomlReader::get_string(const String& p_path, const String& p_default) con
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
-    const std::string& default_val = utils::to_str(p_default);
-    return utils::to_string(get_value(path, default_val));
+    return utils::to_string(get_value(utils::to_str(p_path), utils::to_str(p_default)));
 }
 
 TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedArray<String>& p_default) const {
@@ -133,8 +131,7 @@ int64_t TomlReader::get_int(const String& p_path, const int64_t& p_default) cons
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default);
+    return get_value(utils::to_str(p_path), p_default);
 }
 
 TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArray<int64_t>& p_default) const {
@@ -142,7 +139,7 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
@@ -179,8 +176,7 @@ float TomlReader::get_float(const String& p_path, const float& p_default) const 
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default);
+    return get_value(utils::to_str(p_path), p_default);
 }
 
 TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArray<float>& p_default) const {
@@ -188,7 +184,7 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
@@ -225,8 +221,7 @@ bool TomlReader::get_bool(const String& p_path, const bool& p_default) const {
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default);
+    return get_value(utils::to_str(p_path), p_default);
 }
 
 TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray<bool>& p_default) const {
@@ -234,7 +229,7 @@ TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
@@ -271,7 +266,7 @@ Array TomlReader::get_array(const String& p_path, const Array& p_default) const 
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
@@ -296,7 +291,7 @@ Dictionary TomlReader::get_table(const String& p_path, const Dictionary& p_defau
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
@@ -314,7 +309,7 @@ TypedArray<String> TomlReader::get_table_keys(const String& p_path, const TypedA
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
