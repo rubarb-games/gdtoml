@@ -27,28 +27,20 @@ inline std::string to_str(const String& p_string) {
     return std::string(utf8.get_data(), utf8.length());
 }
 
-inline String to_string(const std::optional<std::string>& p_optional) {
-    if (!p_optional) {
-        return {};
-    }
-    return {p_optional.value().c_str()};
-}
-
 inline String to_string(const std::string& p_string) {
-    return {p_string.c_str()};
+    return String::utf8(p_string.data(), p_string.length());
 }
 
 inline String to_string(const std::optional<std::string_view>& p_optional) {
     if (!p_optional) {
         return {};
     }
-    std::string s(p_optional.value());
-    return String::utf8(s.c_str());
+    std::string_view view = p_optional.value();
+    return String::utf8(view.data(), view.length());
 }
 
 inline String to_string(const std::string_view& p_string_view) {
-    std::string s(p_string_view);
-    return String::utf8(s.c_str());
+    return String::utf8(p_string_view.data(), p_string_view.length());
 }
 
 // Creates a set of nested tables, starting at the provided root node.
@@ -172,35 +164,36 @@ static bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_t
         switch (value.get_type()) {
             case Variant::BOOL:
                 toml_table.insert(key_str, static_cast<bool>(value));
+                break;
 
             case Variant::INT:
                 toml_table.insert(key_str, static_cast<int64_t>(value));
+                break;
 
             case Variant::FLOAT:
                 toml_table.insert(key_str, static_cast<double>(value));
+                break;
 
             case Variant::STRING:
             case Variant::STRING_NAME: {
                 toml_table.insert(key_str, to_str(value));
+                break;
             }
 
             case Variant::DICTIONARY: {
                 toml::table nested;
-
                 if (dictionary_to_toml(value, nested)) {
                     toml_table.insert(key_str, std::move(nested));
                 }
+                break;
             }
 
             case Variant::ARRAY: {
-                Array nested_array = value;
                 toml::array nested;
-                
-                for (int64_t i = 0; i < nested_array.size(); ++i) {
-                    if (append_variant(nested, nested_array[i])) {
-                        toml_table.insert(key_str, std::move(nested));
-                    }
+                if (array_to_toml(value, nested)) {
+                    toml_table.insert(key_str, std::move(nested));
                 }
+                break;
             }
 
             default:

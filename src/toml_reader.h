@@ -38,7 +38,7 @@ private:
     }
 
     template<typename T>
-    std::optional<T> get_value(const std::string& path, const T& default_val) const {
+    T get_value(const std::string& path, const T& default_val) const {
         toml::node_view<toml::node> node = doc->at_path(path);
 
         if (node.type() == toml::node_type::none) {
@@ -48,26 +48,28 @@ private:
 
         std::optional<T> val = node.value<T>();
         if (!val.has_value()) {
-            std::string value_type = "[unknown type]";
+            if (log_enabled) {
+                std::string value_type = "[unknown type]";
 
-            if constexpr (std::is_same_v<T, std::string>) {
-                value_type = "std::string";
-            }
-            else if constexpr (std::is_same_v<T, int>) {
-                value_type = "int";
-            }
-            else if constexpr (std::is_same_v<T, double>) {
-                value_type = "double";
-            }
-            else if constexpr (std::is_same_v<T, bool>) {
-                value_type = "bool";
-            }
+                if constexpr (std::is_same_v<T, std::string>) {
+                    value_type = "string";
+                }
+                else if constexpr (std::is_same_v<T, int64_t>) {
+                    value_type = "int";
+                }
+                else if constexpr (std::is_same_v<T, double>) {
+                    value_type = "float";
+                }
+                else if constexpr (std::is_same_v<T, bool>) {
+                    value_type = "bool";
+                }
 
-            log("Value at path '{}' is not a {}", path, value_type);
+                log("Value at path '{}' is not a {}", path, value_type);
+            }
             val = default_val;
         }
 
-        return val;
+        return val.value();
     }
 
 protected:

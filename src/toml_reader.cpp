@@ -113,7 +113,7 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
             log("Value at node is '{}'. Expected a string. Value is ignored.", utils::to_str(utils::to_variant(node)));
             continue;
         }
-        array.append(v->c_str());
+        array.append(utils::to_string(v.value()));
     }
 
     return array;
@@ -127,7 +127,7 @@ int64_t TomlReader::get_int(const String& p_path, const int64_t& p_default) cons
     }
 
     const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default).value();
+    return get_value(path, p_default);
 }
 
 TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArray<int64_t>& p_default) const {
@@ -168,7 +168,7 @@ float TomlReader::get_float(const String& p_path, const float& p_default) const 
     }
 
     const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default).value();
+    return get_value(path, p_default);
 }
 
 TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArray<float>& p_default) const {
@@ -209,7 +209,7 @@ bool TomlReader::get_bool(const String& p_path, const bool& p_default) const {
     }
 
     const std::string& path = utils::to_str(p_path);
-    return get_value(path, p_default).value();
+    return get_value(path, p_default);
 }
 
 TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray<bool>& p_default) const {
