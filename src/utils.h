@@ -19,8 +19,8 @@ using namespace godot;
 namespace utils {
 
 // forward declarations
-static bool append_variant(toml::array& output, const Variant& value);
-static bool insert_variant(toml::table& output, const std::string& key, const Variant& value);
+inline bool append_variant(toml::array& output, const Variant& value);
+inline bool insert_variant(toml::table& output, const std::string& key, const Variant& value);
 
 inline std::string to_str(const String& p_string) {
     auto utf8 = p_string.utf8();
@@ -44,7 +44,7 @@ inline String to_string(const std::string_view& p_string_view) {
 }
 
 // Creates a set of nested tables, starting at the provided root node.
-static std::optional<std::reference_wrapper<toml::table>> create_path(
+inline std::optional<std::reference_wrapper<toml::table>> create_path(
     toml::table& root, 
     const toml::path& path
     ) {
@@ -98,7 +98,7 @@ static std::optional<std::reference_wrapper<toml::table>> create_path(
 
 // TODO: return an error code, to enable more informative logging on the calling side
 template <typename T>
-static bool inject_value(toml::table& doc, const toml::path& path, T value) {
+inline bool inject_value(toml::table& doc, const toml::path& path, T value) {
     if (path.empty()) {
         return false;
     }
@@ -125,7 +125,7 @@ static bool inject_value(toml::table& doc, const toml::path& path, T value) {
     return table.insert(key, std::move(value)).second;
 }
 
-static bool array_to_toml(const Array& array, toml::array& toml_array) {
+inline bool array_to_toml(const Array& array, toml::array& toml_array) {
     for (int64_t i = 0; i < array.size(); ++i) {
         // Halt on values that cannot be turned into toml nodes.
         // gdtoml will not make assumptions about your data types.
@@ -139,7 +139,7 @@ static bool array_to_toml(const Array& array, toml::array& toml_array) {
     return true;
 }
 
-static bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_table) {
+inline bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_table) {
     Array keys = dictionary.keys();
     
     for (int64_t i = 0; i < keys.size(); ++i) {
@@ -190,7 +190,7 @@ static bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_t
     return true;
 }
 
-static bool append_variant(toml::array& output, const Variant& value) {
+inline bool append_variant(toml::array& output, const Variant& value) {
     switch (value.get_type()) {
         case Variant::BOOL:
             output.push_back(static_cast<bool>(value));
@@ -242,9 +242,9 @@ static bool append_variant(toml::array& output, const Variant& value) {
     }
 }
 // Forward declarations
-static Variant to_variant(const toml::node& node);
+inline Variant to_variant(const toml::node& node);
 
-static Array to_array(const toml::array& toml_array) {
+inline Array to_array(const toml::array& toml_array) {
     Array result = {};
 
     for (auto&& element : toml_array) {
@@ -254,7 +254,7 @@ static Array to_array(const toml::array& toml_array) {
     return result;
 }
 
-static Dictionary to_dictionary(const toml::table& table) {
+inline Dictionary to_dictionary(const toml::table& table) {
     Dictionary dict;
 
     for (auto&& [key, value] : table) {
@@ -264,7 +264,7 @@ static Dictionary to_dictionary(const toml::table& table) {
     return dict;
 }
 
-static Variant to_variant(const toml::node& node) {
+inline Variant to_variant(const toml::node& node) {
     switch (node.type()) {
         case toml::node_type::table:            { return to_dictionary(*node.as_table()); }
         case toml::node_type::array:            { return to_array(*node.as_array()); }
