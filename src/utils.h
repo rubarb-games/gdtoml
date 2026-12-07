@@ -44,13 +44,13 @@ inline String to_string(const std::string_view& p_string_view) {
 }
 
 // Creates a set of nested tables, starting at the provided root node.
-inline std::optional<std::reference_wrapper<toml::table>> create_path(
+inline toml::table* create_path(
     toml::table& root, 
     const toml::path& path
     ) {
     
     if (path.empty()) {
-        return std::nullopt;
+        return nullptr;
     }
 
     toml::table* current = &root;
@@ -64,7 +64,7 @@ inline std::optional<std::reference_wrapper<toml::table>> create_path(
         // indices when creating a node hierarchy. This is for creating
         // a set of nested tables.
         if (component.type() != toml::path_component_type::key) {
-            return std::nullopt;
+            return nullptr;
         }
 
         const auto& key = component.key();
@@ -89,11 +89,11 @@ inline std::optional<std::reference_wrapper<toml::table>> create_path(
         if (!current) {
             // std::cerr << "Path component is not a table: "
             //           << key << '\n';
-            return std::nullopt;
+            return nullptr;
         }
     }
 
-    return std::ref(*current);
+    return current;
 }
 
 // TODO: return an error code, to enable more informative logging on the calling side
@@ -112,17 +112,17 @@ inline bool inject_value(toml::table& doc, const toml::path& path, T value) {
     }
 
     // parent is an std::optional
-    auto parent = utils::create_path(doc, path);
-    if (!parent) {
+    toml::table* parent = utils::create_path(doc, path);
+    if (parent == nullptr) {
         return false;
     }
 
-    auto& table = parent->get();
+    // auto& table = parent->get();
     const auto& key = leaf.key();
 
     // insert() inserts only if the key is not already present.
     // .second returns true when insert succeeded
-    return table.insert(key, std::move(value)).second;
+    return parent->insert(key, std::move(value)).second;
 }
 
 inline bool array_to_toml(const Array& array, toml::array& toml_array) {
