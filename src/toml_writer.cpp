@@ -51,11 +51,11 @@ bool TomlWriter::set_string(const String& p_path, const String& p_value) {
     return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, utils::to_str(p_value));
 }
 
-bool TomlWriter::set_int(const String& p_path, const int p_value) {
+bool TomlWriter::set_int(const String& p_path, const int64_t p_value) {
     return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<int64_t>(p_value));
 }
 
-bool TomlWriter::set_float(const String& p_path, const float p_value) {
+bool TomlWriter::set_float(const String& p_path, const double p_value) {
     return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<double>(p_value));
 }
 

@@ -41,8 +41,8 @@ public:
     String serialize(bool prune);
 
     bool set_string(const String& p_path, const String& p_value);
-    bool set_int(const String& p_path, const int p_value);
-    bool set_float(const String& p_path, const float p_value);
+    bool set_int(const String& p_path, const int64_t p_value);
+    bool set_float(const String& p_path, const double p_value);
     bool set_bool(const String& p_path, const bool p_value);
 
     bool set_array(const String& p_path, const Array& p_array);

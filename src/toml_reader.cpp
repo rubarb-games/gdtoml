@@ -18,7 +18,7 @@ void TomlReader::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_int_arr", "path", "default"), &TomlReader::get_int_arr, DEFVAL(TypedArray<int64_t>{}));
 
     godot::ClassDB::bind_method(D_METHOD("get_float", "path", "default"), &TomlReader::get_float, DEFVAL(0.0));
-    godot::ClassDB::bind_method(D_METHOD("get_float_arr", "path", "default"), &TomlReader::get_float_arr, DEFVAL(TypedArray<float>{}));
+    godot::ClassDB::bind_method(D_METHOD("get_float_arr", "path", "default"), &TomlReader::get_float_arr, DEFVAL(TypedArray<double>{}));
 
     godot::ClassDB::bind_method(D_METHOD("get_bool", "path", "default"), &TomlReader::get_bool, DEFVAL(false));
     godot::ClassDB::bind_method(D_METHOD("get_bool_arr", "path", "default"), &TomlReader::get_bool_arr, DEFVAL(TypedArray<bool>{}));
@@ -162,7 +162,7 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
 
 // float
 
-float TomlReader::get_float(const String& p_path, const float& p_default) const {
+double TomlReader::get_float(const String& p_path, const double& p_default) const {
     if (!has_doc) {
         return p_default;
     }
@@ -170,7 +170,7 @@ float TomlReader::get_float(const String& p_path, const float& p_default) const 
     return get_value(utils::to_str(p_path), p_default);
 }
 
-TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArray<float>& p_default) const {
+TypedArray<double> TomlReader::get_float_arr(const String& p_path, const TypedArray<double>& p_default) const {
     if (!has_doc) {
         return p_default;
     }
@@ -185,7 +185,7 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
         return p_default;
     }
     
-    TypedArray<float> array = {};
+    TypedArray<double> array = {};
     for (auto&& elm : *node.as_array()) {
         const toml::value<double>* f = elm.as_floating_point();
 

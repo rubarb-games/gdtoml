@@ -92,8 +92,8 @@ public:
     int64_t get_int(const String& p_path, const int64_t& p_default = 0) const;
     TypedArray<int64_t> get_int_arr(const String& p_path, const TypedArray<int64_t>& p_default = {}) const;
 
-    float get_float(const String& p_path, const float& p_default = 0.0) const;
-    TypedArray<float> get_float_arr(const String& p_path, const TypedArray<float>& p_default = {}) const;
+    double get_float(const String& p_path, const double& p_default = 0.0) const;
+    TypedArray<double> get_float_arr(const String& p_path, const TypedArray<double>& p_default = {}) const;
 
     bool get_bool(const String& p_path, const bool& p_default = false) const;
     TypedArray<bool> get_bool_arr(const String& p_path, const TypedArray<bool>& p_default = {}) const;
