@@ -1,4 +1,5 @@
 #include "toml_reader.h"
+#include "godot_cpp/variant/char_string.hpp"
 #include "toml++/impl/forward_declarations.hpp"
 #include "toml++/impl/node_view.hpp"
 #include <cstdint>
@@ -41,8 +42,8 @@ void TomlReader::enable_log(const bool val) {
 }
 
 bool TomlReader::try_parse(const String& p_content) {
-    std::string content_str = utils::to_str(p_content);
-    toml::parse_result result = toml::parse(content_str);
+    CharString utf8 = p_content.utf8();
+    toml::parse_result result = toml::parse(std::string_view(utf8.get_data(), utf8.length()));
 
     if (!result) {
         std::string s(result.error().description());
