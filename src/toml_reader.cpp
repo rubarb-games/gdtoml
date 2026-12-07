@@ -38,6 +38,8 @@ void TomlReader::enable_log(const bool val) {
     log_enabled = val;
     if (log_enabled) {
         log("Enable logging");
+    } else {
+        log("Disable logging");
     }
 }
 
@@ -46,8 +48,10 @@ bool TomlReader::try_parse(const String& p_content) {
     toml::parse_result result = toml::parse(std::string_view(utf8.get_data(), utf8.length()));
 
     if (!result) {
-        std::string s(result.error().description());
-        log("Could not parse content: {}", s);
+        if (log_enabled) {
+            std::string s(result.error().description());
+            log("Could not parse content: {}", s);
+        }
         return false;
     }
 
@@ -62,9 +66,10 @@ bool TomlReader::exists(const String& p_path) const {
     }
 
     const std::string path = utils::to_str(p_path);
-    // if (doc.at_path(p_path).node() == nullptr) {
     if (doc.at_path(path).type() == toml::node_type::none) {
-        log("TOML document does not contain path '{}'.", path);
+        if (log_enabled) {
+            log("TOML document does not contain path '{}'.", path);
+        }
         return false;
     }
 
@@ -92,7 +97,9 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
-        log("Path '{}' was found, but it's not an array.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not an array.", path);
+        }
         return p_default;
     }
     
@@ -100,12 +107,17 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
     for (auto&& node : *node.as_array()) {
         // Check specifically for string. Might not be necessary, but just in case.
         if (!node.is_string()) {
-            log("Value at node is '{}'. Expected a string. Value is ignored.", utils::to_str(utils::to_variant(node)));
+            if (log_enabled) {
+                log("Value at node is '{}'. Expected a string. Value is ignored.", utils::type_name(node.type()));
+            }
             continue;
         }
+
         std::optional<std::string> v = node.value<std::string>();
         if (!v.has_value()) {
-            log("Value at node is '{}'. Expected a string. Value is ignored.", utils::to_str(utils::to_variant(node)));
+            if (log_enabled) {
+                log("Value at node is '{}'. Expected a string. Value is ignored.", utils::type_name(node.type()));
+            }
             continue;
         }
         array.append(utils::to_string(v.value()));
@@ -134,7 +146,9 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
-        log("Path '{}' was found, but it's not an array.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not an array.", path);
+        }
         return p_default;
     }
     
@@ -142,9 +156,12 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
     for (auto&& node : *node.as_array()) {
         // Check specifically for integer. A boolean can also count as an integer.
         if (!node.is_integer()) {
-            log("Value at node is '{}'. Expected an int. Value is ignored.", utils::to_str(utils::to_variant(node)));
+            if (log_enabled) {
+                log("Value at node is '{}'. Expected an int. Value is ignored.", utils::type_name(node.type()));
+            }
             continue;
         }
+
         std::optional<int64_t> v = node.value<int64_t>();
         if (!v.has_value()) {
             continue;
@@ -175,7 +192,9 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
-        log("Path '{}' was found, but it's not an array.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not an array.", path);
+        }
         return p_default;
     }
     
@@ -183,9 +202,12 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
     for (auto&& node : *node.as_array()) {
         // Check specifically for float. Ints can also be parsed as float.
         if (!node.is_floating_point()) {
-            log("Value at node is '{}'. Expected a float. Value is ignored.", utils::to_str(utils::to_variant(node)));
+            if (log_enabled) {
+                log("Value at node is '{}'. Expected a float. Value is ignored.", utils::type_name(node.type()));
+            }
             continue;
         }
+
         std::optional<float> v = node.value<float>();
         if (!v.has_value()) {
             continue;
@@ -216,7 +238,9 @@ TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
-        log("Path '{}' was found, but it's not an array.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not an array.", path);
+        }
         return p_default;
     }
     
@@ -224,9 +248,12 @@ TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray
     for (auto&& node : *node.as_array()) {
         // Check specifically for bool. Ints can also be parsed as float.
         if (!node.is_boolean()) {
-            log("Value at node is '{}'. Expected a bool. Value is ignored.", utils::to_str(utils::to_variant(node)));
+            if (log_enabled) {
+                log("Value at node is '{}'. Expected a bool. Value is ignored.", utils::type_name(node.type()));
+            }
             continue;
         }
+
         std::optional<bool> v = node.value<bool>();
         if (!v.has_value()) {
             continue;
@@ -248,7 +275,9 @@ Array TomlReader::get_array(const String& p_path, const Array& p_default) const 
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::array) {
-        log("Path '{}' was found, but it's not an array.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not an array.", path);
+        }
         return p_default;
     }
     
@@ -271,7 +300,9 @@ Dictionary TomlReader::get_table(const String& p_path, const Dictionary& p_defau
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
-        log("Path '{}' was found, but it's not a table.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not a table.", path);
+        }
         return p_default;
     }
 
@@ -287,7 +318,9 @@ TypedArray<String> TomlReader::get_table_keys(const String& p_path, const TypedA
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (node.type() != toml::node_type::table) {
-        log("Path '{}' was found, but it's not a table.", path);
+        if (log_enabled) {
+            log("Path '{}' was found, but it's not a table.", path);
+        }
         return p_default;
     }
 
