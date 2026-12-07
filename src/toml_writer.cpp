@@ -24,6 +24,7 @@ void TomlWriter::_bind_methods() {
 
 TomlWriter::TomlWriter() {
     tbl = toml::table{};
+    log_enabled = false;
 }
 
 void TomlWriter::enable_log(const bool val) {
