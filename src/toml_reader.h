@@ -43,7 +43,9 @@ private:
         toml::node_view<const toml::node> node = doc.at_path(path);
 
         if (node.type() == toml::node_type::none) {
-            log("Path '{}' was not found", path);
+            if (log_enabled) {
+                log("Path '{}' was not found", path);
+            }
             return default_val;
         }
 
