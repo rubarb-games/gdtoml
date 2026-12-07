@@ -102,23 +102,17 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
     }
     
     TypedArray<String> array = {};
-    for (auto&& node : *node.as_array()) {
-        // Check specifically for string. Might not be necessary, but just in case.
-        if (!node.is_string()) {
+    for (auto&& elm : *node.as_array()) {
+        const toml::value<std::string>* s = elm.as_string();
+        
+        if (s == nullptr) {
             if (log_enabled) {
-                log("Value at node is '{}'. Expected a string. Value is ignored.", utils::type_name(node.type()));
+                log("Value at node is '{}'. Expected a string. Value is ignored.", utils::type_name(elm.type()));
             }
             continue;
         }
 
-        std::optional<std::string> v = node.value<std::string>();
-        if (!v.has_value()) {
-            if (log_enabled) {
-                log("Value at node is '{}'. Expected a string. Value is ignored.", utils::type_name(node.type()));
-            }
-            continue;
-        }
-        array.append(utils::to_string(v.value()));
+        array.append(utils::to_string(s->get()));
     }
 
     return array;
@@ -150,20 +144,17 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
     }
     
     TypedArray<int64_t> array = {};
-    for (auto&& node : *node.as_array()) {
-        // Check specifically for integer. A boolean can also count as an integer.
-        if (!node.is_integer()) {
+    for (auto&& elm : *node.as_array()) {
+        const toml::value<int64_t>* i = elm.as_integer();
+
+        if (i == nullptr) {
             if (log_enabled) {
-                log("Value at node is '{}'. Expected an int. Value is ignored.", utils::type_name(node.type()));
+                log("Value at node is '{}'. Expected an int. Value is ignored.", utils::type_name(elm.type()));
             }
             continue;
         }
 
-        std::optional<int64_t> v = node.value<int64_t>();
-        if (!v.has_value()) {
-            continue;
-        }
-        array.append(v.value());
+        array.append(i->get());
     }
 
     return array;
@@ -195,20 +186,17 @@ TypedArray<float> TomlReader::get_float_arr(const String& p_path, const TypedArr
     }
     
     TypedArray<float> array = {};
-    for (auto&& node : *node.as_array()) {
-        // Check specifically for float. Ints can also be parsed as float.
-        if (!node.is_floating_point()) {
+    for (auto&& elm : *node.as_array()) {
+        const toml::value<double>* f = elm.as_floating_point();
+
+        if (f == nullptr) {
             if (log_enabled) {
-                log("Value at node is '{}'. Expected a float. Value is ignored.", utils::type_name(node.type()));
+                log("Value at node is '{}'. Expected a float. Value is ignored.", utils::type_name(elm.type()));
             }
             continue;
         }
 
-        std::optional<float> v = node.value<float>();
-        if (!v.has_value()) {
-            continue;
-        }
-        array.append(v.value());
+        array.append(f->get());
     }
 
     return array;
@@ -240,20 +228,17 @@ TypedArray<bool> TomlReader::get_bool_arr(const String& p_path, const TypedArray
     }
     
     TypedArray<bool> array = {};
-    for (auto&& node : *node.as_array()) {
-        // Check specifically for bool. Ints can also be parsed as float.
-        if (!node.is_boolean()) {
+    for (auto&& elm : *node.as_array()) {
+        const toml::value<bool>* b = elm.as_boolean();
+
+        if (b == nullptr) {
             if (log_enabled) {
-                log("Value at node is '{}'. Expected a bool. Value is ignored.", utils::type_name(node.type()));
+                log("Value at node is '{}'. Expected a bool. Value is ignored.", utils::type_name(elm.type()));
             }
             continue;
         }
 
-        std::optional<bool> v = node.value<bool>();
-        if (!v.has_value()) {
-            continue;
-        }
-        array.append(v.value());
+        array.append(b->get());
     }
 
     return array;
