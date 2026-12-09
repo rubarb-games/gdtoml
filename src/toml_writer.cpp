@@ -72,22 +72,36 @@ bool TomlWriter::set_bool(const String& p_path, const bool p_value) {
 
 // Array
 
+// Stores the array if at least some of its values could be serialized.
+// Skipped values are logged by array_to_toml.
 bool TomlWriter::set_array(const String& p_path, const Array& p_array) {
+    const std::string path = utils::to_str(p_path);
+
     toml::array array;
-    if (!utils::array_to_toml(p_array, array)) {
+    if (utils::array_to_toml(p_array, array, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
+        if (log_enabled) {
+            log("None of the values for '{}' could be serialized. Nothing was stored.", path);
+        }
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, std::move(array));
+    return utils::inject_value(tbl, toml::path{ path }, std::move(array));
 }
 
 // Table
 
+// Stores the table if at least some of its values could be serialized.
+// Skipped keys and values are logged by dictionary_to_toml.
 bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary) {
+    const std::string path = utils::to_str(p_path);
+
     toml::table table;
-    if (!utils::dictionary_to_toml(p_dictionary, table)) {
+    if (utils::dictionary_to_toml(p_dictionary, table, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
+        if (log_enabled) {
+            log("None of the values for '{}' could be serialized. Nothing was stored.", path);
+        }
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, std::move(table));
+    return utils::inject_value(tbl, toml::path{ path }, std::move(table));
 }

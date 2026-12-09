@@ -4,8 +4,9 @@
 #include "godot_cpp/variant/string.hpp"
 #include "godot_cpp/variant/dictionary.hpp"
 #include "godot_cpp/variant/variant.hpp"
+#include "godot_cpp/variant/utility_functions.hpp"
 
-#include "fmt/printf.h"
+#include "fmt/format.h"
 #include "toml++/toml.hpp"
 
 #include <cstdint>
@@ -18,9 +19,17 @@ using namespace godot;
 
 namespace utils {
 
+// Result of converting a Godot Array or Dictionary to TOML.
+// An enum class, because godot-cpp already has a global OK.
+enum class SerializeResult {
+    OK,              // Every value was serialized. Also used for an empty input.
+    VALUES_SKIPPED,  // Some values could not be serialized and were left out.
+    NONE_SERIALIZED, // The input had values, but none of them could be serialized.
+};
+
 // forward declarations
-inline bool append_variant(toml::array& output, const Variant& value);
-inline bool insert_variant(toml::table& output, const std::string& key, const Variant& value);
+inline SerializeResult array_to_toml(const Array& array, toml::array& output, const std::string& path, bool log_enabled);
+inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::table& output, const std::string& path, bool log_enabled);
 
 inline std::string to_str(const String& p_string) {
     auto utf8 = p_string.utf8();
@@ -120,135 +129,164 @@ inline bool inject_value(toml::table& doc, const toml::path& path, T value) {
     // auto& table = parent->get();
     const auto& key = leaf.key();
 
-    // insert() inserts only if the key is not already present.
-    // .second returns true when insert succeeded
-    return parent->insert_or_assign(key, std::move(value)).second;
-}
-
-inline bool array_to_toml(const Array& array, toml::array& toml_array) {
-    for (int64_t i = 0; i < array.size(); ++i) {
-        // Halt on values that cannot be turned into toml nodes.
-        // gdtoml will not make assumptions about your data types.
-        if (!append_variant(toml_array, array[i])) {
-            // UtilityFunctions::print(to_string(fmt::sprintf("cannot append variant at index {}", i)));
-            // print error
-            return false;
-        }
-    }
-
+    // insert_or_assign() overwrites an existing value. Its .second is false
+    // when it overwrote, so it can't be used as the result here.
+    parent->insert_or_assign(key, std::move(value));
     return true;
 }
 
-inline bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_table) {
-    Array keys = dictionary.keys();
-    
-    for (int64_t i = 0; i < keys.size(); ++i) {
-        Variant key = keys[i];
-        Variant value = dictionary[key];
-        Variant::Type key_type = key.get_type();
-        
-        if (key_type != Variant::STRING 
-            && key_type != Variant::STRING_NAME 
-            && key_type != Variant::INT
-            && key_type != Variant::FLOAT) {
-            continue;
-        }
+inline void log_writer(const std::string& message) {
+    UtilityFunctions::print(to_string("[gdtoml.toml_writer] " + message));
+}
 
-        std::string key_str = to_str(key);
+inline bool is_supported_key(Variant::Type type) {
+    return type == Variant::STRING
+        || type == Variant::STRING_NAME
+        || type == Variant::INT
+        || type == Variant::FLOAT;
+}
+
+// Works out the result from the number of values, the number of values
+// that were left out, and whether a nested array or table left out values.
+inline SerializeResult make_result(int64_t total, int64_t skipped, bool nested_skipped) {
+    if (skipped == 0 && !nested_skipped) {
+        return SerializeResult::OK;
+    }
+    if (skipped == total) {
+        return SerializeResult::NONE_SERIALIZED;
+    }
+    return SerializeResult::VALUES_SKIPPED;
+}
+
+// Converts a Godot Array to a TOML array. Values that cannot be stored in
+// TOML are left out. path is only used for logging.
+// A nested array or table is always stored, even when some or all of its
+// values were left out. serialize() prunes it if it ends up empty.
+inline SerializeResult array_to_toml(const Array& array, toml::array& output, const std::string& path, bool log_enabled) {
+    int64_t skipped = 0;
+    bool nested_skipped = false;
+
+    for (int64_t i = 0; i < array.size(); ++i) {
+        const Variant& value = array[i];
+
         switch (value.get_type()) {
             case Variant::BOOL:
-                toml_table.insert_or_assign(key_str, static_cast<bool>(value));
+                output.push_back(static_cast<bool>(value));
                 break;
 
             case Variant::INT:
-                toml_table.insert_or_assign(key_str, static_cast<int64_t>(value));
+                output.push_back(static_cast<int64_t>(value));
                 break;
 
             case Variant::FLOAT:
-                toml_table.insert_or_assign(key_str, static_cast<double>(value));
+                output.push_back(static_cast<double>(value));
                 break;
 
             case Variant::STRING:
-            case Variant::STRING_NAME: {
-                toml_table.insert_or_assign(key_str, to_str(value));
+            case Variant::STRING_NAME:
+                output.push_back(to_str(value));
                 break;
-            }
 
             case Variant::DICTIONARY: {
                 toml::table nested;
-                if (dictionary_to_toml(value, nested)) {
-                    toml_table.insert_or_assign(key_str, std::move(nested));
+                if (dictionary_to_toml(value, nested, fmt::format("{}[{}]", path, i), log_enabled) != SerializeResult::OK) {
+                    nested_skipped = true;
                 }
+                output.push_back(std::move(nested));
                 break;
             }
 
             case Variant::ARRAY: {
                 toml::array nested;
-                if (array_to_toml(value, nested)) {
-                    toml_table.insert_or_assign(key_str, std::move(nested));
+                if (array_to_toml(value, nested, fmt::format("{}[{}]", path, i), log_enabled) != SerializeResult::OK) {
+                    nested_skipped = true;
                 }
+                output.push_back(std::move(nested));
                 break;
             }
 
             default:
-                continue;
+                skipped++;
+                if (log_enabled) {
+                    log_writer(fmt::format("Skipped '{}[{}]': {} cannot be stored in TOML.", path, i, to_str(Variant::get_type_name(value.get_type()))));
+                }
+                break;
         }
     }
 
-    return true;
+    return make_result(array.size(), skipped, nested_skipped);
 }
 
-inline bool append_variant(toml::array& output, const Variant& value) {
-    switch (value.get_type()) {
-        case Variant::BOOL:
-            output.push_back(static_cast<bool>(value));
-            return true;
+// Converts a Godot Dictionary to a TOML table. Keys and values that cannot be
+// stored in TOML are left out. path is only used for logging.
+// Nested arrays and tables are handled like in array_to_toml.
+inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::table& output, const std::string& path, bool log_enabled) {
+    Array keys = dictionary.keys();
+    int64_t skipped = 0;
+    bool nested_skipped = false;
 
-        case Variant::INT:
-            output.push_back(static_cast<int64_t>(value));
-            return true;
+    for (int64_t i = 0; i < keys.size(); ++i) {
+        const Variant& key = keys[i];
 
-        case Variant::FLOAT:
-            output.push_back(static_cast<double>(value));
-            return true;
-
-        case Variant::STRING:
-        case Variant::STRING_NAME:
-        {
-            output.push_back(to_str(value));
-            return true;
+        if (!is_supported_key(key.get_type())) {
+            skipped++;
+            if (log_enabled) {
+                log_writer(fmt::format("Skipped key '{}' in '{}': {} cannot be used as a TOML key.", to_str(key), path, to_str(Variant::get_type_name(key.get_type()))));
+            }
+            continue;
         }
 
-        case Variant::DICTIONARY:
-        {
-            toml::table nested;
+        std::string key_str = to_str(key);
+        const Variant& value = dictionary[key];
 
-            if (!dictionary_to_toml(value, nested))
-                return false;
+        switch (value.get_type()) {
+            case Variant::BOOL:
+                output.insert_or_assign(key_str, static_cast<bool>(value));
+                break;
 
-            output.push_back(std::move(nested));
-            return true;
-        }
+            case Variant::INT:
+                output.insert_or_assign(key_str, static_cast<int64_t>(value));
+                break;
 
-        case Variant::ARRAY:
-        {
-            Array nested_array = value;
-            toml::array nested;
+            case Variant::FLOAT:
+                output.insert_or_assign(key_str, static_cast<double>(value));
+                break;
 
-            for (int64_t i = 0; i < nested_array.size(); ++i)
-            {
-                if (!append_variant(nested, nested_array[i]))
-                    return false;
+            case Variant::STRING:
+            case Variant::STRING_NAME:
+                output.insert_or_assign(key_str, to_str(value));
+                break;
+
+            case Variant::DICTIONARY: {
+                toml::table nested;
+                if (dictionary_to_toml(value, nested, path + "." + key_str, log_enabled) != SerializeResult::OK) {
+                    nested_skipped = true;
+                }
+                output.insert_or_assign(key_str, std::move(nested));
+                break;
             }
 
-            output.push_back(std::move(nested));
-            return true;
-        }
+            case Variant::ARRAY: {
+                toml::array nested;
+                if (array_to_toml(value, nested, path + "." + key_str, log_enabled) != SerializeResult::OK) {
+                    nested_skipped = true;
+                }
+                output.insert_or_assign(key_str, std::move(nested));
+                break;
+            }
 
-        default:
-            return false;
+            default:
+                skipped++;
+                if (log_enabled) {
+                    log_writer(fmt::format("Skipped '{}.{}': {} cannot be stored in TOML.", path, key_str, to_str(Variant::get_type_name(value.get_type()))));
+                }
+                break;
+        }
     }
+
+    return make_result(keys.size(), skipped, nested_skipped);
 }
+
 // Forward declarations
 inline Variant to_variant(const toml::node& node);
 
