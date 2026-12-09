@@ -76,7 +76,7 @@ private:
     }
 
 protected:
-    static void _bind_methods();
+    static void bindMethods();
 
 public:
     TomlReader();
