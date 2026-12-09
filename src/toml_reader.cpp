@@ -212,16 +212,16 @@ TypedArray<double> TomlReader::get_float_arr(const String& p_path, const TypedAr
     
     TypedArray<double> array = {};
     for (auto&& elm : *node.as_array()) {
-        std::optional<double> f = elm.value<double>();
+        const toml::value<double>* f = elm.as_floating_point();
         
-        if (!f.has_value()) {
+        if (f == nullptr) {
             if (log_enabled) {
                 log("Value at node is '{}'. Expected a float. Value is ignored.", utils::type_name(elm.type()));
             }
             continue;
         }
 
-        array.append(f.value());
+        array.append(f->get());
     }
 
     return array;

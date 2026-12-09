@@ -42,37 +42,22 @@ private:
 
         toml::node_view<const toml::node> node = doc.at_path(path);
 
-        if (node.type() == toml::node_type::none) {
+        if (!node) {
             if (log_enabled) {
                 log("Path '{}' was not found", path);
             }
             return default_val;
         }
 
-        std::optional<T> val = node.value<T>();
-        if (!val.has_value()) {
+        std::optional<T> val = node.value_exact<T>();
+        if (!val) {
             if (log_enabled) {
-                std::string value_type = "[unknown type]";
-
-                if constexpr (std::is_same_v<T, std::string>) {
-                    value_type = "string";
-                }
-                else if constexpr (std::is_same_v<T, int64_t>) {
-                    value_type = "int";
-                }
-                else if constexpr (std::is_same_v<T, double>) {
-                    value_type = "float";
-                }
-                else if constexpr (std::is_same_v<T, bool>) {
-                    value_type = "bool";
-                }
-
-                log("Value at path '{}' is not a {}", path, value_type);
+                log("Value at path '{}' is a {}, not a {}", path, utils::type_name(node.type()), utils::type_name(toml::impl::node_type_of<T>));
             }
-            val = default_val;
+            return default_val;
         }
 
-        return val.value();
+        return *val;
     }
 
 protected:
