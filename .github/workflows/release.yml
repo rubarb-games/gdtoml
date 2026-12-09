@@ -116,6 +116,16 @@ jobs:
           cp godot/addons/gdtoml/*.gd release/gdtoml/
           cp godot/addons/gdtoml/*.cfg release/gdtoml/
 
+      # Set the version in plugin.cfg from the tag, e.g. v1.2 -> version="1.2"
+      - name: Set plugin version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          sed -i '/^version=/d' release/gdtoml/plugin.cfg
+          echo "version=\"${VERSION}\"" >> release/gdtoml/plugin.cfg
+          cat release/gdtoml/plugin.cfg
+
       - name: Create ZIP archive
         run: |
           cd release
