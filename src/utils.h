@@ -325,10 +325,10 @@ inline Variant to_variant(const toml::node& node) {
     switch (node.type()) {
         case toml::node_type::table:            { return to_dictionary(*node.as_table()); }
         case toml::node_type::array:            { return to_array(*node.as_array()); }
-        case toml::node_type::string:           { return utils::to_string(*node.value<std::string>()); }
-        case toml::node_type::integer:          { return node.value<int64_t>().value(); }
-        case toml::node_type::floating_point:   { return node.value<double>().value(); }
-        case toml::node_type::boolean:          { return node.value<bool>().value(); }
+        case toml::node_type::string:           { return utils::to_string(node.as_string()->get()); }
+        case toml::node_type::integer:          { return node.as_integer()->get(); }
+        case toml::node_type::floating_point:   { return node.as_floating_point()->get(); }
+        case toml::node_type::boolean:          { return node.as_boolean()->get(); }
         case toml::node_type::date: {
             std::ostringstream stream;
             stream << node.value<toml::date>().value();
