@@ -1,152 +1,830 @@
 extends Node
 
+# Tests for every function in TomlReader, TomlWriter and the Toml autoload.
+#
+# Run the main scene, or from the project root:
+#   .godot-editor/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot
+# In headless mode the process quits when the tests are done, with exit
+# code 1 if any test failed.
+#
+# Only failures are printed, followed by a summary per section.
+
+# Set to true to see what gdtoml logs while the tests run.
+const SHOW_LOGS := false
+
+var _section := ""
+var _section_passed := 0
+var _section_failed := 0
+var _passed := 0
+var _failed := 0
+
+
 func _ready() -> void:
-	test_reader()
-	test_writer()
+	test_reader_before_parse()
+	test_reader_try_parse()
+	test_reader_exists()
+	test_reader_get_string()
+	test_reader_get_int()
+	test_reader_get_float()
+	test_reader_get_bool()
+	test_reader_typed_arrays()
+	test_reader_get_array()
+	test_reader_get_table()
+	test_reader_get_table_keys()
+	test_reader_logging()
 
-func test_writer() -> void:
-	var writer: TomlWriter = TomlWriter.new()
-	
-	writer.set_string("grandparent.parent.child.name", "Bernard")
-	writer.set_string("grandparent.name", "Laverne")
-	
-	writer.set_string("settings.path", "file://filename.txt")
-	writer.set_bool("settings.enabled", true)
-	writer.set_int("settings.seed", 1704)
-	writer.set_float("settings.volume", 0.75)
-	
-	writer.set_bool("settings.graphics.vsync_enabled", false)
-	writer.set_bool("settings.list[1]", false)
-	
+	test_writer_serialize()
+	test_writer_scalars()
+	test_writer_paths()
+	test_writer_overwrite()
+	test_writer_set_array()
+	test_writer_set_table()
+	test_writer_logging()
+	test_round_trip()
+
+	test_toml_parse_file()
+	test_toml_vectors()
+
+	_end_section()
+	print("")
+	print("%d passed, %d failed" % [_passed, _failed])
+
+	if DisplayServer.get_name() == "headless":
+		get_tree().quit(1 if _failed > 0 else 0)
+
+
+# ---------------------------------------------------------------------------
+# Test data
+# ---------------------------------------------------------------------------
+
+static func test_doc() -> String:
+	return "\n".join([
+		'str = "hello"',
+		'empty_str = ""',
+		'unicode = "blåbærsyltetøy ✓"',
+		'multiline = """',
+		'line one',
+		'line two"""',
+		'int = 42',
+		'negative = -17',
+		'hex = 0xFF',
+		'int_max = 9223372036854775807',
+		'int_min = -9223372036854775808',
+		'float = 2.5',
+		'float_whole = 25.0',
+		'exponent = 1e3',
+		'pos_inf = inf',
+		'neg_inf = -inf',
+		'not_a_number = nan',
+		'yes = true',
+		'no = false',
+		'date = 1979-05-27',
+		'time = 07:32:00',
+		'datetime = 1979-05-27T07:32:00Z',
+		'1 = "integer key"',
+		'"dotted.key" = "dotted"',
+		'',
+		'[arrays]',
+		'strings = ["a", "b"]',
+		'ints = [1, 2, 3]',
+		'floats = [1.5, 2.5]',
+		'bools = [true, false]',
+		'mixed = [1, 2.5, true, "x", [1, 2], { a = 1 }, 1979-05-27]',
+		'empty = []',
+		'nested = [[1, 2], [3]]',
+		'',
+		'[table]',
+		'a = 1',
+		'b = "two"',
+		'',
+		'[table.inner]',
+		'c = true',
+		'',
+		'[[enemy]]',
+		'name = "Peasant"',
+		'',
+		'[[enemy]]',
+		'name = "Accountant"',
+	])
+
+
+func new_reader(content: String = test_doc()) -> TomlReader:
+	var reader := TomlReader.new()
+	reader.enable_log(SHOW_LOGS)
+	check(reader.try_parse(content), "test document parses")
+	return reader
+
+
+func new_writer() -> TomlWriter:
+	var writer := TomlWriter.new()
+	writer.enable_log(SHOW_LOGS)
+	return writer
+
+
+# Parses the writer's output, so tests can check what was stored.
+func read_back(writer: TomlWriter, prune: bool = true) -> TomlReader:
+	var reader := TomlReader.new()
+	reader.enable_log(SHOW_LOGS)
+	var text := writer.serialize(prune)
+	if not reader.try_parse(text):
+		fail("serialize() output parses", "could not parse:\n%s" % text)
+	return reader
+
+
+# ---------------------------------------------------------------------------
+# TomlReader
+# ---------------------------------------------------------------------------
+
+func test_reader_before_parse() -> void:
+	section("TomlReader before try_parse")
+	var reader := TomlReader.new()
+	reader.enable_log(SHOW_LOGS)
+
+	check_eq(reader.exists("a"), false, "exists")
+	check_eq(reader.get_string("a"), "", "get_string default")
+	check_eq(reader.get_string("a", "def"), "def", "get_string custom default")
+	check_eq(reader.get_int("a"), 0, "get_int default")
+	check_eq(reader.get_int("a", 7), 7, "get_int custom default")
+	check_eq(reader.get_float("a"), 0.0, "get_float default")
+	check_eq(reader.get_float("a", 1.5), 1.5, "get_float custom default")
+	check_eq(reader.get_bool("a"), false, "get_bool default")
+	check_eq(reader.get_bool("a", true), true, "get_bool custom default")
+	check_eq(reader.get_string_arr("a"), [], "get_string_arr default")
+	check_eq(reader.get_int_arr("a"), [], "get_int_arr default")
+	check_eq(reader.get_float_arr("a"), [], "get_float_arr default")
+	check_eq(reader.get_bool_arr("a"), [], "get_bool_arr default")
+	check_eq(reader.get_array("a"), [], "get_array default")
+	check_eq(reader.get_array("a", [1]), [1], "get_array custom default")
+	check_eq(reader.get_table("a"), {}, "get_table default")
+	check_eq(reader.get_table("a", {"x": 1}), {"x": 1}, "get_table custom default")
+	check_eq(reader.get_table_keys("a"), [], "get_table_keys default")
+
+
+func test_reader_try_parse() -> void:
+	section("TomlReader.try_parse")
+	var reader := TomlReader.new()
+	reader.enable_log(SHOW_LOGS)
+
+	check_eq(reader.try_parse(test_doc()), true, "valid document")
+	check_eq(reader.exists("str"), true, "valid document is readable")
+
+	check_eq(reader.try_parse("a = 1\nb = 2"), true, "second document")
+	check_eq(reader.exists("str"), false, "second document replaces the first")
+	check_eq(reader.get_int("a"), 1, "second document is readable")
+
+	check_eq(reader.try_parse("this is not toml"), false, "invalid document")
+	check_eq(reader.exists("a"), false, "failed parse discards the previous document")
+	check_eq(reader.get_int("a", -1), -1, "getters return defaults after a failed parse")
+
+	check_eq(reader.try_parse("a = 1\na = 2"), false, "duplicate key is invalid")
+	check_eq(reader.try_parse("a = "), false, "missing value is invalid")
+	check_eq(reader.try_parse("[a]\n[a]"), false, "duplicate table is invalid")
+
+	check_eq(reader.try_parse(""), true, "empty document")
+	check_eq(reader.get_table_keys(""), [], "empty document has no keys")
+	check_eq(reader.try_parse("# only a comment\n"), true, "comment-only document")
+
+
+func test_reader_exists() -> void:
+	section("TomlReader.exists")
+	var reader := new_reader()
+
+	check_eq(reader.exists("str"), true, "top-level key")
+	check_eq(reader.exists("table"), true, "table")
+	check_eq(reader.exists("table.inner.c"), true, "nested key")
+	check_eq(reader.exists("arrays.ints"), true, "array")
+	check_eq(reader.exists("arrays.ints[0]"), true, "array element")
+	check_eq(reader.exists("arrays.ints[3]"), false, "array index out of range")
+	check_eq(reader.exists("enemy[1].name"), true, "key in array of tables")
+	check_eq(reader.exists("1"), true, "integer key")
+	check_eq(reader.exists("missing"), false, "missing key")
+	check_eq(reader.exists("table.missing"), false, "missing nested key")
+	check_eq(reader.exists("str.child"), false, "path through a string")
+	check_eq(reader.exists(""), false, "empty path")
+	check_eq(reader.exists("a["), false, "invalid path")
+	check_eq(reader.exists("dotted.key"), false, "a key with a dot is not reachable with a path")
+
+
+func test_reader_get_string() -> void:
+	section("TomlReader.get_string")
+	var reader := new_reader()
+
+	check_eq(reader.get_string("str"), "hello", "string")
+	check_eq(reader.get_string("empty_str", "def"), "", "empty string is not replaced by the default")
+	check_eq(reader.get_string("unicode"), "blåbærsyltetøy ✓", "unicode")
+	check_eq(reader.get_string("multiline"), "line one\nline two", "multi-line string")
+	check_eq(reader.get_string("table.b"), "two", "nested")
+	check_eq(reader.get_string("arrays.strings[1]"), "b", "array element")
+	check_eq(reader.get_string("enemy[1].name"), "Accountant", "array of tables")
+	check_eq(reader.get_string("1"), "integer key", "integer key")
+
+	check_eq(reader.get_string("missing"), "", "missing: default")
+	check_eq(reader.get_string("missing", "def"), "def", "missing: custom default")
+	check_eq(reader.get_string("int", "def"), "def", "int is not a string")
+	check_eq(reader.get_string("yes", "def"), "def", "bool is not a string")
+	check_eq(reader.get_string("date", "def"), "def", "date is not a string")
+	check_eq(reader.get_string("table", "def"), "def", "table is not a string")
+	check_eq(reader.get_string("arrays.strings", "def"), "def", "array is not a string")
+	check_eq(reader.get_string("", "def"), "def", "empty path")
+
+
+func test_reader_get_int() -> void:
+	section("TomlReader.get_int")
+	var reader := new_reader()
+
+	check_eq(reader.get_int("int"), 42, "int")
+	check_eq(reader.get_int("negative"), -17, "negative")
+	check_eq(reader.get_int("hex"), 255, "hexadecimal")
+	check_eq(reader.get_int("int_max"), 9223372036854775807, "int64 max")
+	check_eq(reader.get_int("int_min"), -9223372036854775807 - 1, "int64 min")
+	check_eq(reader.get_int("arrays.ints[2]"), 3, "array element")
+	check_eq(reader.get_int("table.a"), 1, "nested")
+
+	check_eq(reader.get_int("missing"), 0, "missing: default")
+	check_eq(reader.get_int("missing", 7), 7, "missing: custom default")
+	check_eq(reader.get_int("float_whole", 7), 7, "whole float is not an int")
+	check_eq(reader.get_int("float", 7), 7, "float is not an int")
+	check_eq(reader.get_int("yes", 7), 7, "bool is not an int")
+	check_eq(reader.get_int("str", 7), 7, "string is not an int")
+	check_eq(reader.get_int("table", 7), 7, "table is not an int")
+
+
+func test_reader_get_float() -> void:
+	section("TomlReader.get_float")
+	var reader := new_reader()
+
+	check_eq(reader.get_float("float"), 2.5, "float")
+	check_eq(reader.get_float("float_whole"), 25.0, "whole float")
+	check_eq(reader.get_float("exponent"), 1000.0, "exponent")
+	check_eq(reader.get_float("pos_inf"), INF, "inf")
+	check_eq(reader.get_float("neg_inf"), -INF, "-inf")
+	check(is_nan(reader.get_float("not_a_number")), "nan")
+	check_eq(reader.get_float("arrays.floats[1]"), 2.5, "array element")
+
+	check_eq(reader.get_float("missing"), 0.0, "missing: default")
+	check_eq(reader.get_float("missing", 1.5), 1.5, "missing: custom default")
+	check_eq(reader.get_float("int", 1.5), 1.5, "int is not a float")
+	check_eq(reader.get_float("yes", 1.5), 1.5, "bool is not a float")
+	check_eq(reader.get_float("str", 1.5), 1.5, "string is not a float")
+
+
+func test_reader_get_bool() -> void:
+	section("TomlReader.get_bool")
+	var reader := new_reader()
+
+	check_eq(reader.get_bool("yes"), true, "true")
+	check_eq(reader.get_bool("no", true), false, "false is not replaced by the default")
+	check_eq(reader.get_bool("arrays.bools[0]"), true, "array element")
+	check_eq(reader.get_bool("table.inner.c"), true, "nested")
+
+	check_eq(reader.get_bool("missing"), false, "missing: default")
+	check_eq(reader.get_bool("missing", true), true, "missing: custom default")
+	check_eq(reader.get_bool("int", true), true, "int is not a bool")
+	check_eq(reader.get_bool("str", true), true, "string is not a bool")
+
+
+func test_reader_typed_arrays() -> void:
+	section("TomlReader.get_*_arr")
+	var reader := new_reader()
+
+	# Matching arrays
+	check_eq(reader.get_string_arr("arrays.strings"), ["a", "b"], "get_string_arr")
+	check_eq(reader.get_int_arr("arrays.ints"), [1, 2, 3], "get_int_arr")
+	check_eq(reader.get_float_arr("arrays.floats"), [1.5, 2.5], "get_float_arr")
+	check_eq(reader.get_bool_arr("arrays.bools"), [true, false], "get_bool_arr")
+
+	# Return types are typed arrays
+	check_eq(reader.get_string_arr("arrays.strings").get_typed_builtin(), TYPE_STRING, "get_string_arr returns Array[String]")
+	check_eq(reader.get_int_arr("arrays.ints").get_typed_builtin(), TYPE_INT, "get_int_arr returns Array[int]")
+	check_eq(reader.get_float_arr("arrays.floats").get_typed_builtin(), TYPE_FLOAT, "get_float_arr returns Array[float]")
+	check_eq(reader.get_bool_arr("arrays.bools").get_typed_builtin(), TYPE_BOOL, "get_bool_arr returns Array[bool]")
+
+	# Mixed arrays: values of other types are left out
+	check_eq(reader.get_string_arr("arrays.mixed"), ["x"], "get_string_arr skips other types")
+	check_eq(reader.get_int_arr("arrays.mixed"), [1], "get_int_arr skips other types")
+	check_eq(reader.get_float_arr("arrays.mixed"), [2.5], "get_float_arr skips other types")
+	check_eq(reader.get_bool_arr("arrays.mixed"), [true], "get_bool_arr skips other types")
+	check_eq(reader.get_float_arr("arrays.ints"), [], "get_float_arr skips ints")
+	check_eq(reader.get_int_arr("arrays.floats"), [], "get_int_arr skips floats")
+	check_eq(reader.get_int_arr("arrays.nested"), [], "get_int_arr skips nested arrays")
+
+	# An empty array is returned as an empty array, not as the default
+	var def_str: Array[String] = ["def"]
+	check_eq(reader.get_string_arr("arrays.empty", def_str), [], "empty array is not replaced by the default")
+
+	# Not an array
+	check_eq(reader.get_string_arr("missing"), [], "missing: default")
+	check_eq(reader.get_string_arr("missing", def_str), ["def"], "missing: custom default")
+	check_eq(reader.get_string_arr("str", def_str), ["def"], "string is not an array")
+	check_eq(reader.get_string_arr("table", def_str), ["def"], "table is not an array")
+	var def_int: Array[int] = [9]
+	check_eq(reader.get_int_arr("int", def_int), [9], "get_int_arr: int is not an array")
+	var def_float: Array[float] = [9.5]
+	check_eq(reader.get_float_arr("float", def_float), [9.5], "get_float_arr: float is not an array")
+	var def_bool: Array[bool] = [true]
+	check_eq(reader.get_bool_arr("no", def_bool), [true], "get_bool_arr: bool is not an array")
+
+	# Element of an array of arrays
+	check_eq(reader.get_int_arr("arrays.nested[0]"), [1, 2], "nested array by index")
+
+
+func test_reader_get_array() -> void:
+	section("TomlReader.get_array")
+	var reader := new_reader()
+
+	check_eq(reader.get_array("arrays.ints"), [1, 2, 3], "ints")
+	check_eq(reader.get_array("arrays.mixed"),
+		[1, 2.5, true, "x", [1, 2], {"a": 1}, "1979-05-27"],
+		"mixed types, nested array, inline table, date as string")
+	check_eq(reader.get_array("arrays.nested"), [[1, 2], [3]], "array of arrays")
+	check_eq(reader.get_array("enemy"), [{"name": "Peasant"}, {"name": "Accountant"}], "array of tables")
+	check_eq(reader.get_array("arrays.empty", [1]), [], "empty array is not replaced by the default")
+
+	check_eq(reader.get_array("missing"), [], "missing: default")
+	check_eq(reader.get_array("missing", [1]), [1], "missing: custom default")
+	check_eq(reader.get_array("str", [1]), [1], "string is not an array")
+	check_eq(reader.get_array("table", [1]), [1], "table is not an array")
+
+	var dates := new_reader("arr = [1979-05-27, 07:32:00, 1979-05-27T07:32:00Z, 1979-05-27T07:32:00.5-02:00]")
+	check_eq(dates.get_array("arr"),
+		["1979-05-27", "07:32:00", "1979-05-27T07:32:00Z", "1979-05-27T07:32:00.5-02:00"],
+		"dates and times become strings")
+
+
+func test_reader_get_table() -> void:
+	section("TomlReader.get_table")
+	var reader := new_reader()
+
+	check_eq(reader.get_table("table"), {"a": 1, "b": "two", "inner": {"c": true}}, "table with nested table")
+	check_eq(reader.get_table("table.inner"), {"c": true}, "nested table")
+	check_eq(reader.get_table("arrays.mixed[5]"), {"a": 1}, "inline table in an array")
+	check_eq(reader.get_table("enemy[0]"), {"name": "Peasant"}, "table in an array of tables")
+
+	check_eq(reader.get_table("missing"), {}, "missing: default")
+	check_eq(reader.get_table("missing", {"x": 1}), {"x": 1}, "missing: custom default")
+	check_eq(reader.get_table("str", {"x": 1}), {"x": 1}, "string is not a table")
+	check_eq(reader.get_table("enemy", {"x": 1}), {"x": 1}, "array of tables is not a table")
+	check_eq(reader.get_table("", {"x": 1}), {"x": 1}, "empty path")
+
+	var dates := new_reader("[t]\nd = 1979-05-27\nt = 07:32:00")
+	check_eq(dates.get_table("t"), {"d": "1979-05-27", "t": "07:32:00"}, "dates and times become strings")
+
+	var empty := new_reader("[t]")
+	check_eq(empty.get_table("t", {"x": 1}), {}, "empty table is not replaced by the default")
+
+
+func test_reader_get_table_keys() -> void:
+	section("TomlReader.get_table_keys")
+	var reader := new_reader()
+
+	check_eq(sorted(reader.get_table_keys("table")), ["a", "b", "inner"], "table")
+	check_eq(reader.get_table_keys("table").get_typed_builtin(), TYPE_STRING, "returns Array[String]")
+	check_eq(reader.get_table_keys("table.inner"), ["c"], "nested table")
+	check_eq(reader.get_table_keys("enemy[1]"), ["name"], "table in an array of tables")
+
+	var def: Array[String] = ["def"]
+	check_eq(reader.get_table_keys("missing"), [], "missing: default")
+	check_eq(reader.get_table_keys("missing", def), ["def"], "missing: custom default")
+	check_eq(reader.get_table_keys("str", def), ["def"], "string is not a table")
+	check_eq(reader.get_table_keys("arrays", def).has("ints"), true, "table of arrays")
+
+	var keys := new_reader('1 = "a"\n"dotted.key" = "b"\n"with space" = "c"')
+	check_eq(sorted(keys.get_table_keys("", def)), ["def"], "empty path is not the root table")
+
+	var nested := new_reader('[t]\n1 = "a"\n"dotted.key" = "b"\n"with space" = "c"')
+	check_eq(sorted(nested.get_table_keys("t")), ["1", "dotted.key", "with space"], "integer, dotted and quoted keys")
+
+
+func test_reader_logging() -> void:
+	section("TomlReader.enable_log")
+	# Logging must not change any results. Run a few failing lookups with
+	# logging on and off and compare.
+	for enabled: bool in [true, false]:
+		var reader := TomlReader.new()
+		reader.enable_log(enabled and SHOW_LOGS)
+		check_eq(reader.try_parse("a = "), false, "invalid document (log %s)" % enabled)
+		check_eq(reader.try_parse(test_doc()), true, "valid document (log %s)" % enabled)
+		check_eq(reader.exists("missing"), false, "missing key (log %s)" % enabled)
+		check_eq(reader.get_int("str", 3), 3, "wrong type (log %s)" % enabled)
+		check_eq(reader.get_int_arr("arrays.mixed"), [1], "skipped values (log %s)" % enabled)
+
+
+# ---------------------------------------------------------------------------
+# TomlWriter
+# ---------------------------------------------------------------------------
+
+func test_writer_serialize() -> void:
+	section("TomlWriter.serialize")
+
+	check_eq(new_writer().serialize(), "", "empty writer")
+	check_eq(new_writer().serialize(false), "", "empty writer, no pruning")
+
+	var writer := new_writer()
+	writer.set_int("a", 1)
+	writer.set_array("empty_arr", [])
+	writer.set_table("empty_tbl", {})
+	writer.set_table("outer", {"inner": {}})
+
+	var pruned := read_back(writer)
+	check_eq(pruned.exists("empty_arr"), false, "prune removes empty arrays")
+	check_eq(pruned.exists("empty_tbl"), false, "prune removes empty tables")
+	check_eq(pruned.exists("outer"), false, "prune removes tables that only hold empty tables")
+	check_eq(pruned.get_int("a"), 1, "prune keeps values")
+
+	var kept := read_back(writer, false)
+	check_eq(kept.exists("empty_arr"), true, "no pruning keeps empty arrays")
+	check_eq(kept.exists("empty_tbl"), true, "no pruning keeps empty tables")
+	check_eq(kept.exists("outer.inner"), true, "no pruning keeps nested empty tables")
+
+	check_eq(writer.serialize(), writer.serialize(), "serialize gives the same result twice")
+	check_eq(read_back(writer, false).exists("empty_arr"), true, "pruning does not change the stored data")
+
+
+func test_writer_scalars() -> void:
+	section("TomlWriter.set_string/int/float/bool")
+	var writer := new_writer()
+
+	check_eq(writer.set_string("str", "hello"), true, "set_string")
+	check_eq(writer.set_string("empty", ""), true, "set_string empty")
+	check_eq(writer.set_string("unicode", "blåbærsyltetøy ✓"), true, "set_string unicode")
+	check_eq(writer.set_string("multiline", "line one\nline two"), true, "set_string multi-line")
+	check_eq(writer.set_string("escapes", "quote \" backslash \\ tab \t"), true, "set_string with escapes")
+	check_eq(writer.set_int("int", 42), true, "set_int")
+	check_eq(writer.set_int("negative", -17), true, "set_int negative")
+	check_eq(writer.set_int("int_max", 9223372036854775807), true, "set_int int64 max")
+	check_eq(writer.set_int("int_min", -9223372036854775807 - 1), true, "set_int int64 min")
+	check_eq(writer.set_float("float", 0.1), true, "set_float")
+	check_eq(writer.set_float("whole", 25.0), true, "set_float whole number")
+	check_eq(writer.set_float("from_int", 5), true, "set_float with an int argument")
+	check_eq(writer.set_float("pos_inf", INF), true, "set_float inf")
+	check_eq(writer.set_float("neg_inf", -INF), true, "set_float -inf")
+	check_eq(writer.set_float("not_a_number", NAN), true, "set_float nan")
+	check_eq(writer.set_bool("yes", true), true, "set_bool true")
+	check_eq(writer.set_bool("no", false), true, "set_bool false")
+
+	var reader := read_back(writer)
+	check_eq(reader.get_string("str"), "hello", "string round trip")
+	check_eq(reader.get_string("empty", "def"), "", "empty string round trip")
+	check_eq(reader.get_string("unicode"), "blåbærsyltetøy ✓", "unicode round trip")
+	check_eq(reader.get_string("multiline"), "line one\nline two", "multi-line round trip")
+	check_eq(reader.get_string("escapes"), "quote \" backslash \\ tab \t", "escapes round trip")
+	check_eq(reader.get_int("int"), 42, "int round trip")
+	check_eq(reader.get_int("negative"), -17, "negative round trip")
+	check_eq(reader.get_int("int_max"), 9223372036854775807, "int64 max round trip")
+	check_eq(reader.get_int("int_min"), -9223372036854775807 - 1, "int64 min round trip")
+	check_eq(reader.get_float("float"), 0.1, "float round trip")
+	check_eq(reader.get_float("whole"), 25.0, "whole float is stored as a float")
+	check_eq(reader.get_float("from_int"), 5.0, "int argument is stored as a float")
+	check_eq(reader.get_float("pos_inf"), INF, "inf round trip")
+	check_eq(reader.get_float("neg_inf"), -INF, "-inf round trip")
+	check(is_nan(reader.get_float("not_a_number")), "nan round trip")
+	check_eq(reader.get_bool("yes"), true, "true round trip")
+	check_eq(reader.get_bool("no", true), false, "false round trip")
+
+
+func test_writer_paths() -> void:
+	section("TomlWriter paths")
+	var writer := new_writer()
+
+	# Valid paths
+	check_eq(writer.set_int("top", 1), true, "top-level key")
+	check_eq(writer.set_int("a.b.c", 2), true, "creates nested tables")
+	check_eq(writer.set_int("a.b.d", 3), true, "adds to an existing table")
+	check_eq(writer.set_int("a.e", 4), true, "adds to a parent table")
+	check_eq(writer.set_int("1", 5), true, "integer key")
+	check_eq(writer.set_string("with space", "x"), true, "key with a space")
+
+	# Invalid paths: nothing is stored
+	check_eq(writer.set_int("", 1), false, "empty path")
+	check_eq(writer.set_int(".", 1), false, "only a dot")
+	check_eq(writer.set_int("x..y", 1), false, "empty part in the middle")
+	check_eq(writer.set_int(".x", 1), false, "empty part at the start")
+	check_eq(writer.set_int("x.", 1), false, "empty part at the end")
+	check_eq(writer.set_int("x[", 1), false, "unclosed bracket")
+	check_eq(writer.set_int("list[1]", 1), false, "array index at the end")
+	check_eq(writer.set_int("x.list[0].y", 1), false, "array index in the middle")
+	check_eq(writer.set_int("top.child", 1), false, "path through an int")
+	check_eq(writer.set_int("a.b.c.d", 1), false, "path through a nested int")
+	writer.set_array("arr", [1, 2])
+	check_eq(writer.set_int("arr.child", 1), false, "path through an array")
+	check_eq(writer.set_array("top.arr", [1]), false, "set_array: path through an int")
+	check_eq(writer.set_table("top.tbl", {"a": 1}), false, "set_table: path through an int")
+	check_eq(writer.set_array("", [1]), false, "set_array: empty path")
+	check_eq(writer.set_table("", {"a": 1}), false, "set_table: empty path")
+
+	var reader := read_back(writer, false)
+	check_eq(reader.get_int("top"), 1, "top-level key is stored")
+	check_eq(reader.get_int("a.b.c"), 2, "nested key is stored")
+	check_eq(reader.get_int("a.b.d"), 3, "second nested key is stored")
+	check_eq(reader.get_int("a.e"), 4, "key in parent table is stored")
+	check_eq(reader.get_int("1"), 5, "integer key is stored")
+	check_eq(reader.get_string("with space"), "x", "key with a space is stored")
+	check_eq(reader.exists("x"), false, "failed calls leave no empty tables behind")
+	check_eq(reader.exists("list"), false, "failed array index call stores nothing")
+	check_eq(sorted(reader.get_table_keys("a.b")), ["c", "d"], "failed calls do not change existing tables")
+
+
+func test_writer_overwrite() -> void:
+	section("TomlWriter overwriting")
+	var writer := new_writer()
+
+	writer.set_int("v", 1)
+	check_eq(writer.set_int("v", 2), true, "same type")
+	check_eq(read_back(writer).get_int("v"), 2, "same type: new value is stored")
+
+	check_eq(writer.set_string("v", "text"), true, "int with string")
+	check_eq(read_back(writer).get_string("v"), "text", "int with string: new value is stored")
+
+	writer.set_int("t.a", 1)
+	writer.set_int("t.b", 2)
+	check_eq(writer.set_bool("t", true), true, "table with bool")
+	var reader := read_back(writer)
+	check_eq(reader.get_bool("t"), true, "table with bool: new value is stored")
+	check_eq(reader.exists("t.a"), false, "table with bool: old contents are gone")
+
 	writer.set_array("letters", ["a", "b", "c"])
-	writer.set_array("letters", ["a", "b", "c", "d"]) # not allowed
-	writer.set_string("letters[3]", "d") # not supported
-	
-	writer.set_table("table", {
-		"a": 1,
-		"b": 2,
-	})
-	writer.set_string("table.c", "hallo")
-	
-	writer.set_array("numbers", []) # won't serialize when pruning
-	writer.set_table("empty", {}) # won't serialize when pruning
-	
-	print(writer.serialize())
+	check_eq(writer.set_array("letters", ["a", "b", "c", "d"]), true, "array with array")
+	check_eq(read_back(writer).get_string_arr("letters"), ["a", "b", "c", "d"], "array with array: new value is stored")
 
-func test_reader() -> void:
-	var reader: TomlReader = TomlReader.new()
-	reader.enable_log(Toml.enable_logging())
-	
-	var code: int = Toml.parse_file(reader, ["res://sample.toml"])
-	if code != OK:
-		printerr(error_string(code))
+	writer.set_table("tbl", {"a": 1})
+	check_eq(writer.set_table("tbl", {"b": 2}), true, "table with table")
+	check_eq(read_back(writer).get_table("tbl"), {"b": 2}, "table with table replaces it, it does not merge")
+
+	writer.set_table("merge", {"a": 1})
+	check_eq(writer.set_int("merge.b", 2), true, "add a key to a table set with set_table")
+	check_eq(read_back(writer).get_table("merge"), {"a": 1, "b": 2}, "table keeps its keys when a key is added")
+
+
+func test_writer_set_array() -> void:
+	section("TomlWriter.set_array")
+	var writer := new_writer()
+
+	# Everything supported
+	check_eq(writer.set_array("strings", ["a", "b"]), true, "strings")
+	check_eq(writer.set_array("ints", [1, -2, 3]), true, "ints")
+	check_eq(writer.set_array("floats", [1.5, 2.0]), true, "floats")
+	check_eq(writer.set_array("bools", [true, false]), true, "bools")
+	check_eq(writer.set_array("string_names", [&"a", &"b"]), true, "StringNames")
+	check_eq(writer.set_array("mixed", [1, 2.5, true, "x"]), true, "mixed types")
+	check_eq(writer.set_array("nested", [[1, 2], [3, [4]]]), true, "nested arrays")
+	check_eq(writer.set_array("tables", [{"name": "a"}, {"name": "b"}]), true, "array of tables")
+	var typed: Array[int] = [7, 8]
+	check_eq(writer.set_array("typed", typed), true, "typed array")
+	check_eq(writer.set_array("empty", []), true, "empty array")
+	check_eq(writer.set_array("deep.deeper.arr", [1]), true, "nested path")
+
+	# Unsupported values are skipped
+	check_eq(writer.set_array("partial", [1, Vector2(1, 2), "y", null]), true, "some values unsupported")
+	check_eq(writer.set_array("none", [Vector2(), Color(), null]), false, "all values unsupported")
+	check_eq(writer.set_array("object", [Node]), false, "object is unsupported")
+	check_eq(writer.set_array("packed", [PackedInt32Array([1, 2])]), false, "packed array is unsupported")
+	check_eq(writer.set_array("nested_partial", [[1, Vector2()], 2]), true, "nested array with an unsupported value")
+	check_eq(writer.set_array("nested_none", [[Vector2()], 2]), true, "nested array with only unsupported values")
+	check_eq(writer.set_array("only_nested_none", [[Vector2()]]), true, "only a nested array with only unsupported values")
+	check_eq(writer.set_array("table_partial", [{"a": 1, "v": Vector2()}]), true, "table in array with an unsupported value")
+
+	var reader := read_back(writer)
+	check_eq(reader.get_string_arr("strings"), ["a", "b"], "strings round trip")
+	check_eq(reader.get_int_arr("ints"), [1, -2, 3], "ints round trip")
+	check_eq(reader.get_float_arr("floats"), [1.5, 2.0], "floats round trip, 2.0 stays a float")
+	check_eq(reader.get_bool_arr("bools"), [true, false], "bools round trip")
+	check_eq(reader.get_string_arr("string_names"), ["a", "b"], "StringNames become strings")
+	check_eq(reader.get_array("mixed"), [1, 2.5, true, "x"], "mixed round trip")
+	check_eq(reader.get_array("nested"), [[1, 2], [3, [4]]], "nested round trip")
+	check_eq(reader.get_array("tables"), [{"name": "a"}, {"name": "b"}], "array of tables round trip")
+	check_eq(reader.get_int_arr("typed"), [7, 8], "typed array round trip")
+	check_eq(reader.get_int_arr("deep.deeper.arr"), [1], "nested path round trip")
+	check_eq(reader.get_array("partial"), [1, "y"], "unsupported values are left out")
+	check_eq(reader.exists("none"), false, "all unsupported: nothing is stored")
+	check_eq(reader.exists("object"), false, "object: nothing is stored")
+	check_eq(reader.exists("packed"), false, "packed array: nothing is stored")
+	check_eq(reader.get_array("nested_partial"), [[1], 2], "nested array keeps its supported values")
+	check_eq(reader.get_array("nested_none"), [2], "nested array with nothing left is pruned")
+	check_eq(reader.exists("only_nested_none"), false, "array left with only empty arrays is pruned")
+	check_eq(reader.get_array("table_partial"), [{"a": 1}], "table in array keeps its supported values")
+
+	var unpruned := read_back(writer, false)
+	check_eq(unpruned.get_array("empty", [1]), [], "empty array is stored")
+	check_eq(unpruned.get_array("nested_none"), [[], 2], "nested array with nothing left is stored empty")
+
+
+func test_writer_set_table() -> void:
+	section("TomlWriter.set_table")
+	var writer := new_writer()
+
+	# Everything supported
+	check_eq(writer.set_table("values", {
+		"s": "text", "sn": &"name", "i": 1, "f": 2.5, "b": true,
+		"arr": [1, 2], "tbl": {"x": 1}, "deep": {"a": {"b": {"c": 1}}},
+	}), true, "all supported value types")
+	check_eq(writer.set_table("keys", {1: "int", 2.5: "float", &"sn": "string name", "with space": "s", "dot.ted": "d"}), true, "all supported key types")
+	check_eq(writer.set_table("empty", {}), true, "empty dictionary")
+	check_eq(writer.set_table("nested.path", {"a": 1}), true, "nested path")
+	var typed: Dictionary[String, int] = {"a": 1}
+	check_eq(writer.set_table("typed", typed), true, "typed dictionary")
+
+	# Unsupported keys and values are skipped
+	check_eq(writer.set_table("partial", {"a": 1, "v": Vector2(), "n": null}), true, "some values unsupported")
+	check_eq(writer.set_table("bad_key", {"a": 1, Vector2(): 2, true: 3, null: 4}), true, "some keys unsupported")
+	check_eq(writer.set_table("none", {"v": Vector2(), "c": Color()}), false, "all values unsupported")
+	check_eq(writer.set_table("no_keys", {Vector2(): 1, null: 2}), false, "all keys unsupported")
+	check_eq(writer.set_table("nested_partial", {"t": {"a": 1, "v": Vector2()}}), true, "nested table with an unsupported value")
+	check_eq(writer.set_table("nested_none", {"t": {"v": Vector2()}, "a": 1}), true, "nested table with only unsupported values")
+	check_eq(writer.set_table("array_partial", {"arr": [1, Vector2()]}), true, "array in table with an unsupported value")
+
+	# Keys that become the same string: only one is kept
+	check_eq(writer.set_table("clash", {1: "int key", "1": "string key"}), true, "keys that clash")
+
+	var reader := read_back(writer)
+	check_eq(reader.get_table("values"), {
+		"s": "text", "sn": "name", "i": 1, "f": 2.5, "b": true,
+		"arr": [1, 2], "tbl": {"x": 1}, "deep": {"a": {"b": {"c": 1}}},
+	}, "all value types round trip")
+	check_eq(sorted(reader.get_table_keys("keys")), ["1", "2.5", "dot.ted", "sn", "with space"], "keys become strings")
+	check_eq(reader.get_int("nested.path.a"), 1, "nested path round trip")
+	check_eq(reader.get_table("typed"), {"a": 1}, "typed dictionary round trip")
+	check_eq(reader.get_table("partial"), {"a": 1}, "unsupported values are left out")
+	check_eq(reader.get_table("bad_key"), {"a": 1}, "unsupported keys are left out")
+	check_eq(reader.exists("none"), false, "all values unsupported: nothing is stored")
+	check_eq(reader.exists("no_keys"), false, "all keys unsupported: nothing is stored")
+	check_eq(reader.get_table("nested_partial"), {"t": {"a": 1}}, "nested table keeps its supported values")
+	check_eq(reader.get_table("nested_none"), {"a": 1}, "nested table with nothing left is pruned")
+	check_eq(reader.get_table("array_partial"), {"arr": [1]}, "array in table keeps its supported values")
+	check_eq(reader.get_table("clash").size(), 1, "keys that clash: one is kept")
+
+	var unpruned := read_back(writer, false)
+	check_eq(unpruned.get_table("empty", {"x": 1}), {}, "empty dictionary is stored")
+	check_eq(unpruned.get_table("nested_none"), {"t": {}, "a": 1}, "nested table with nothing left is stored empty")
+
+
+func test_writer_logging() -> void:
+	section("TomlWriter.enable_log")
+	# Logging must not change any results.
+	for enabled: bool in [true, false]:
+		var writer := TomlWriter.new()
+		writer.enable_log(enabled and SHOW_LOGS)
+		check_eq(writer.set_int("", 1), false, "invalid path (log %s)" % enabled)
+		check_eq(writer.set_int("a", 1), true, "valid path (log %s)" % enabled)
+		check_eq(writer.set_string("a", "x"), true, "type change (log %s)" % enabled)
+		check_eq(writer.set_array("arr", [Vector2()]), false, "nothing serialized (log %s)" % enabled)
+		check_eq(writer.set_table("t", {1: 1, "1": 2}), true, "key clash (log %s)" % enabled)
+
+
+func test_round_trip() -> void:
+	section("Round trip: read, write, read")
+	var original := new_reader()
+	var writer := new_writer()
+
+	check_eq(writer.set_table("table", original.get_table("table")), true, "write a table that was read")
+	check_eq(writer.set_array("enemy", original.get_array("enemy")), true, "write an array of tables that was read")
+	check_eq(writer.set_array("mixed", original.get_array("arrays.mixed")), true, "write a mixed array that was read")
+
+	var copy := read_back(writer)
+	check_eq(copy.get_table("table"), original.get_table("table"), "table survives a round trip")
+	check_eq(copy.get_array("enemy"), original.get_array("enemy"), "array of tables survives a round trip")
+	check_eq(copy.get_array("mixed"), original.get_array("arrays.mixed"), "mixed array survives, dates as strings")
+
+
+# ---------------------------------------------------------------------------
+# Toml autoload
+# ---------------------------------------------------------------------------
+
+func test_toml_parse_file() -> void:
+	section("Toml.parse_file")
+	var reader := TomlReader.new()
+	reader.enable_log(SHOW_LOGS)
+
+	check_eq(Toml.parse_file(reader, ["res://sample.toml"]), OK, "existing file")
+	check_eq(reader.get_string("my_name.first"), "Thomas", "file contents are readable")
+	check_eq(reader.get_string_arr("general.plugins"), ["this", "that"], "sample.toml: plugins")
+	check_eq(reader.get_array("enemy"), [{"name": "Peasant"}, {"name": "Accountant"}], "sample.toml: enemies")
+
+	check_eq(Toml.parse_file(reader, ["res://missing.toml"]), ERR_CANT_OPEN, "missing file")
+	check_eq(Toml.parse_file(reader, []), ERR_CANT_OPEN, "no files")
+	check_eq(Toml.parse_file(reader, ["res://missing.toml", "res://sample.toml"]), OK, "falls back to the next file")
+
+	var invalid_path := "user://gdtoml_test_invalid.toml"
+	var file := FileAccess.open(invalid_path, FileAccess.WRITE)
+	file.store_string("this is not toml")
+	file.close()
+	check_eq(Toml.parse_file(reader, [invalid_path]), ERR_CANT_OPEN, "invalid file")
+	check_eq(Toml.parse_file(reader, [invalid_path, "res://sample.toml"]), OK, "invalid file falls back to the next file")
+	DirAccess.remove_absolute(invalid_path)
+
+	check_eq(typeof(Toml.enable_logging()), TYPE_BOOL, "enable_logging returns a bool")
+
+
+func test_toml_vectors() -> void:
+	section("Toml vector helpers")
+	var f2: Array[float] = [1.5, 2.5]
+	var f3: Array[float] = [1.5, 2.5, 3.5]
+	var i2: Array[int] = [1, 2]
+	var i3: Array[int] = [1, 2, 3]
+	var f_wrong: Array[float] = [1.0]
+	var i_wrong: Array[int] = [1, 2, 3, 4]
+
+	check_eq(Toml.to_vec2(f2), Vector2(1.5, 2.5), "to_vec2")
+	check_eq(Toml.to_vec2(f_wrong), Vector2.ZERO, "to_vec2 wrong size")
+	check_eq(Toml.from_vec2(Vector2(1.5, 2.5)), [1.5, 2.5], "from_vec2")
+	check_eq(Toml.to_vec2i(i2), Vector2i(1, 2), "to_vec2i")
+	check_eq(Toml.to_vec2i(i_wrong), Vector2i.ZERO, "to_vec2i wrong size")
+	check_eq(Toml.from_vec2i(Vector2i(1, 2)), [1, 2], "from_vec2i")
+	check_eq(Toml.to_vec3(f3), Vector3(1.5, 2.5, 3.5), "to_vec3")
+	check_eq(Toml.to_vec3(f2), Vector3.ZERO, "to_vec3 wrong size")
+	check_eq(Toml.from_vec3(Vector3(1.5, 2.5, 3.5)), [1.5, 2.5, 3.5], "from_vec3")
+	check_eq(Toml.to_vec3i(i3), Vector3i(1, 2, 3), "to_vec3i")
+	check_eq(Toml.to_vec3i(i2), Vector3i.ZERO, "to_vec3i wrong size")
+	check_eq(Toml.from_vec3i(Vector3i(1, 2, 3)), [1, 2, 3], "from_vec3i")
+
+	# Store vectors with the writer and read them back
+	var writer := new_writer()
+	writer.set_array("pos", Toml.from_vec2(Vector2(1.5, 2.0)))
+	writer.set_array("cell", Toml.from_vec2i(Vector2i(3, 4)))
+	writer.set_array("scale", Toml.from_vec3(Vector3(1.0, 2.0, 3.0)))
+	writer.set_array("chunk", Toml.from_vec3i(Vector3i(5, 6, 7)))
+	var reader := read_back(writer)
+	check_eq(Toml.to_vec2(reader.get_float_arr("pos")), Vector2(1.5, 2.0), "Vector2 round trip")
+	check_eq(Toml.to_vec2i(reader.get_int_arr("cell")), Vector2i(3, 4), "Vector2i round trip")
+	check_eq(Toml.to_vec3(reader.get_float_arr("scale")), Vector3(1.0, 2.0, 3.0), "Vector3 round trip")
+	check_eq(Toml.to_vec3i(reader.get_int_arr("chunk")), Vector3i(5, 6, 7), "Vector3i round trip")
+
+
+# ---------------------------------------------------------------------------
+# Test helpers
+# ---------------------------------------------------------------------------
+
+func section(name: String) -> void:
+	_end_section()
+	_section = name
+	_section_passed = 0
+	_section_failed = 0
+
+
+func _end_section() -> void:
+	if _section.is_empty():
 		return
-	
-	exists(reader, "alone")
-	print("Alone: %s" % reader.get_bool("alone"))
-	exists(reader, "intvalue")
-	print("Intvalue: %s" % reader.get_int("intvalue"))
-	exists(reader, "something")
-	print("Something: %s" % reader.get_string("something", "ERR"))
-	#return
-	
-	exists(reader, "general")
-	exists(reader, "general.width")
-	exists(reader, "width")
-	
-	print_table(reader, "general")
-	print_table(reader, "general.audio")
-	print_table(reader, "xxx") # should print nothing
-	
-	expect_arr(
-		reader.get_string_arr("general.plugins"),
-		["this", "that"],
-		"general.plugins"
-	)
-	
-	print_table(reader, "level")
-	
-	print_array(reader, "enemy")
-	expect_arr(
-		reader.get_array("enemy"),
-		[{"name":"Peasant"}, {"name":"Accountant"}],
-		"enemies"
-	)
-	
-	print_table(reader, "my_name")
-	expect_table(
-		reader.get_table("my_name"),
-		{"first":"Thomas", "last":"Viktil"},
-		"my_name"
-	)
-	
-	expect_arr(
-		reader.get_array("general.random"),
-		[1, 2.5, false, "string"],
-		"general.random"
-	)
-	expect_arr(
-		reader.get_int_arr("general.random"),
-		[1],
-		"general.random (int)"
-	)
-	expect_arr(
-		reader.get_float_arr("general.random"),
-		[2.5],
-		"general.random (float)"
-	)
-	expect_arr(
-		reader.get_bool_arr("general.random"),
-		[false],
-		"general.random (bool)"
-	)
-	expect_arr(
-		reader.get_string_arr("general.random"),
-		["string"],
-		"general.random (string)"
-	)
-	
-	var keys: Array[String] = reader.get_table_keys("general")
-	print(keys)
+	var status := "ok" if _section_failed == 0 else "FAILED"
+	print("%-40s %3d passed, %d failed  %s" % [_section, _section_passed, _section_failed, status])
+	_section = ""
 
-static func print_array(r: TomlReader, path: String) -> void:
-	var a: Array = r.get_array(path)
-	print("%s:\n%s" % [path, JSON.stringify(a, "  ")])
 
-static func print_table(r: TomlReader, path: String) -> void:
-	var d: Dictionary = r.get_table(path)
-	print("%s:\n%s" % [path, JSON.stringify(d, "  ")])
+func check(condition: bool, description: String) -> void:
+	if condition:
+		_pass()
+	else:
+		fail(description, "condition was false")
 
-static func expect_table(tbl: Dictionary, to_be: Dictionary, msg: String) -> void:
-	if tbl.keys().size() != to_be.keys().size():
-		printerr("%s are not equal" % msg)
-		return
-	
-	for key: Variant in tbl:
-		if not to_be.has(key):
-			printerr("%s are not equal" % msg)
-			return
-		
-		if tbl[key] != to_be[key]:
-			printerr("%s are not equal" % msg)
-			return
-	
-	print("%s are equal" % msg)
 
-static func expect_arr(arr: Array, to_be: Array, msg: String) -> void:
-	if arr.size() != to_be.size():
-		printerr("%s have different size" % msg)
-		return
-	
-	for i: int in range(0, arr.size()):
-		if arr[i] != to_be[i]:
-			printerr("%s are not equal" % msg)
-			return
-	
-	print("%s are equal" % msg)
+# Compares values and types, so 1 and 1.0 are not equal, and checks
+# arrays and dictionaries element by element.
+func check_eq(actual: Variant, expected: Variant, description: String) -> void:
+	if deep_equal(actual, expected):
+		_pass()
+	else:
+		fail(description, "expected %s (%s), got %s (%s)" % [
+			var_to_str(expected), type_string(typeof(expected)),
+			var_to_str(actual), type_string(typeof(actual)),
+		])
 
-static func exists(reader: TomlReader, key: String) -> void:
-	print("Has '%s': %s" % [key, yesno(reader.exists(key))])
 
-static func yesno(b: bool) -> String:
-	return "Yes" if b else "No"
+func fail(description: String, details: String) -> void:
+	_failed += 1
+	_section_failed += 1
+	printerr("FAIL [%s] %s: %s" % [_section, description, details])
+
+
+func _pass() -> void:
+	_passed += 1
+	_section_passed += 1
+
+
+static func deep_equal(a: Variant, b: Variant) -> bool:
+	if typeof(a) != typeof(b):
+		return false
+
+	if a is float and is_nan(a) and is_nan(b):
+		return true
+
+	if a is Array:
+		if a.size() != b.size():
+			return false
+		for i: int in a.size():
+			if not deep_equal(a[i], b[i]):
+				return false
+		return true
+
+	if a is Dictionary:
+		if a.size() != b.size():
+			return false
+		for key: Variant in a:
+			if not b.has(key) or not deep_equal(a[key], b[key]):
+				return false
+		return true
+
+	return a == b
+
+
+static func sorted(arr: Array) -> Array:
+	var copy := arr.duplicate()
+	copy.sort()
+	return copy

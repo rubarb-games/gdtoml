@@ -29,7 +29,7 @@ func to_vec2i(arr: Array[int]) -> Vector2i:
 func from_vec2i(vec: Vector2i) -> Array:
 	return [vec.x, vec.y]
 
-func as_vec3(arr: Array[float]) -> Vector3:
+func to_vec3(arr: Array[float]) -> Vector3:
 	if arr.size() != 3:
 		return Vector3.ZERO
 	return Vector3(arr[0], arr[1], arr[2])
@@ -37,7 +37,7 @@ func as_vec3(arr: Array[float]) -> Vector3:
 func from_vec3(vec: Vector3) -> Array:
 	return [vec.x, vec.y, vec.z]
 
-func as_vec3i(arr: Array[int]) -> Vector3i:
+func to_vec3i(arr: Array[int]) -> Vector3i:
 	if arr.size() != 3:
 		return Vector3i.ZERO
 	return Vector3i(arr[0], arr[1], arr[2])
