@@ -60,6 +60,32 @@ private:
         return *val;
     }
 
+    // Finds the table at path. An empty path means the root table.
+    // Returns nullptr, and logs why, when there is no table at path.
+    const toml::table* find_table(const std::string& path) const {
+        if (path.empty()) {
+            return &doc;
+        }
+
+        toml::node_view<const toml::node> node = doc.at_path(path);
+        if (!node) {
+            if (log_enabled) {
+                log("Path '{}' was not found.", path);
+            }
+            return nullptr;
+        }
+
+        const toml::table* table = node.as_table();
+        if (table == nullptr) {
+            if (log_enabled) {
+                log("Path '{}' was found, but it's not a table.", path);
+            }
+            return nullptr;
+        }
+
+        return table;
+    }
+
 protected:
     static void _bind_methods();
 

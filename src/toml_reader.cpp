@@ -59,7 +59,12 @@ bool TomlReader::exists(const String& p_path) const {
         return false;
     }
 
+    // An empty path means the root table, which always exists.
     const std::string path = utils::to_str(p_path);
+    if (path.empty()) {
+        return true;
+    }
+
     if (doc.at_path(path).type() == toml::node_type::none) {
         if (log_enabled) {
             log("TOML document does not contain path '{}'.", path);
@@ -311,55 +316,33 @@ Array TomlReader::get_array(const String& p_path, const Array& p_default) const 
 
 // dictionary
 
+// An empty path returns the root table.
 Dictionary TomlReader::get_table(const String& p_path, const Dictionary& p_default) const {
     if (!has_doc) {
         return p_default;
     }
 
-    const std::string path = utils::to_str(p_path);
-    toml::node_view<const toml::node> node = doc.at_path(path);
-
-    if (!node) {
-        if (log_enabled) {
-            log("Path '{}' was not found.", path);
-        }
+    const toml::table* table = find_table(utils::to_str(p_path));
+    if (table == nullptr) {
         return p_default;
     }
 
-    if (node.type() != toml::node_type::table) {
-        if (log_enabled) {
-            log("Path '{}' was found, but it's not a table.", path);
-        }
-        return p_default;
-    }
-
-    return utils::to_dictionary(*node.as_table());
+    return utils::to_dictionary(*table);
 }
 
+// An empty path returns the keys of the root table.
 TypedArray<String> TomlReader::get_table_keys(const String& p_path, const TypedArray<String>& p_default) const {
     if (!has_doc) {
         return p_default;
     }
 
-    const std::string path = utils::to_str(p_path);
-    toml::node_view<const toml::node> node = doc.at_path(path);
-
-    if (!node) {
-        if (log_enabled) {
-            log("Path '{}' was not found.", path);
-        }
-        return p_default;
-    }
-
-    if (node.type() != toml::node_type::table) {
-        if (log_enabled) {
-            log("Path '{}' was found, but it's not a table.", path);
-        }
+    const toml::table* table = find_table(utils::to_str(p_path));
+    if (table == nullptr) {
         return p_default;
     }
 
     TypedArray<String> keys = {};
-    for (auto&& [key, value] : *node.as_table()) {
+    for (auto&& [key, value] : *table) {
         keys.append(utils::to_string(key.str()));
     }
 

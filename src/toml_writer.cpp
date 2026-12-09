@@ -83,15 +83,21 @@ bool TomlWriter::set_array(const String& p_path, const Array& p_array) {
 
 // Stores the table if at least some of its values could be serialized.
 // Skipped keys and values are logged by dictionary_to_toml.
+// An empty path replaces the whole document, like get_table("") reads it.
 bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary) {
     const std::string path = utils::to_str(p_path);
 
     toml::table table;
     if (utils::dictionary_to_toml(p_dictionary, table, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
         if (log_enabled) {
-            utils::log_writer("None of the values for '{}' could be serialized. Nothing was stored.", path);
+            utils::log_writer("None of the values for '{}' could be serialized. Nothing was stored.", utils::display_path(path));
         }
         return false;
+    }
+
+    if (path.empty()) {
+        tbl = std::move(table);
+        return true;
     }
 
     return utils::inject_value(tbl, path, std::move(table), log_enabled);

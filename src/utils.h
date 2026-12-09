@@ -145,6 +145,22 @@ inline bool inject_value(toml::table& doc, const std::string& path_str, T value,
     return true;
 }
 
+// An empty path means the root table. Used to build paths for log messages.
+inline std::string join_path(const std::string& path, const std::string& key) {
+    if (path.empty()) {
+        return key;
+    }
+    return path + "." + key;
+}
+
+// Shows an empty path as "(root)" in log messages.
+inline std::string_view display_path(const std::string& path) {
+    if (path.empty()) {
+        return "(root)";
+    }
+    return path;
+}
+
 inline bool is_supported_key(Variant::Type type) {
     return type == Variant::STRING
         || type == Variant::STRING_NAME
@@ -237,7 +253,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
         if (!is_supported_key(key.get_type())) {
             skipped++;
             if (log_enabled) {
-                log_writer("Skipped key '{}' in '{}': {} cannot be used as a TOML key.", to_str(key), path, to_str(Variant::get_type_name(key.get_type())));
+                log_writer("Skipped key '{}' in '{}': {} cannot be used as a TOML key.", to_str(key), display_path(path), to_str(Variant::get_type_name(key.get_type())));
             }
             continue;
         }
@@ -247,7 +263,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
 
         // Different Godot keys can become the same TOML key, like 1 and "1".
         if (log_enabled && output.contains(key_str)) {
-            log_writer("More than one key in '{}' becomes '{}' in TOML. Only the last one is kept.", path, key_str);
+            log_writer("More than one key in '{}' becomes '{}' in TOML. Only the last one is kept.", display_path(path), key_str);
         }
 
         switch (value.get_type()) {
@@ -270,7 +286,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
 
             case Variant::DICTIONARY: {
                 toml::table nested;
-                if (dictionary_to_toml(value, nested, path + "." + key_str, log_enabled) != SerializeResult::OK) {
+                if (dictionary_to_toml(value, nested, join_path(path, key_str), log_enabled) != SerializeResult::OK) {
                     nested_skipped = true;
                 }
                 output.insert_or_assign(key_str, std::move(nested));
@@ -279,7 +295,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
 
             case Variant::ARRAY: {
                 toml::array nested;
-                if (array_to_toml(value, nested, path + "." + key_str, log_enabled) != SerializeResult::OK) {
+                if (array_to_toml(value, nested, join_path(path, key_str), log_enabled) != SerializeResult::OK) {
                     nested_skipped = true;
                 }
                 output.insert_or_assign(key_str, std::move(nested));
@@ -289,7 +305,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
             default:
                 skipped++;
                 if (log_enabled) {
-                    log_writer("Skipped '{}.{}': {} cannot be stored in TOML.", path, key_str, to_str(Variant::get_type_name(value.get_type())));
+                    log_writer("Skipped '{}': {} cannot be stored in TOML.", join_path(path, key_str), to_str(Variant::get_type_name(value.get_type())));
                 }
                 break;
         }

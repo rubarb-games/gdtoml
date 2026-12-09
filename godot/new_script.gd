@@ -39,6 +39,7 @@ func _ready() -> void:
 	test_writer_overwrite()
 	test_writer_set_array()
 	test_writer_set_table()
+	test_writer_set_table_root()
 	test_writer_logging()
 	test_round_trip()
 
@@ -158,6 +159,9 @@ func test_reader_before_parse() -> void:
 	check_eq(reader.get_table("a"), {}, "get_table default")
 	check_eq(reader.get_table("a", {"x": 1}), {"x": 1}, "get_table custom default")
 	check_eq(reader.get_table_keys("a"), [], "get_table_keys default")
+	check_eq(reader.exists(""), false, "exists: root before parse")
+	check_eq(reader.get_table("", {"x": 1}), {"x": 1}, "get_table: root before parse")
+	check_eq(reader.get_table_keys("", ["def"] as Array[String]), ["def"], "get_table_keys: root before parse")
 
 
 func test_reader_try_parse() -> void:
@@ -181,7 +185,9 @@ func test_reader_try_parse() -> void:
 	check_eq(reader.try_parse("[a]\n[a]"), false, "duplicate table is invalid")
 
 	check_eq(reader.try_parse(""), true, "empty document")
-	check_eq(reader.get_table_keys(""), [], "empty document has no keys")
+	check_eq(reader.get_table_keys("", ["def"] as Array[String]), [], "empty document: root has no keys")
+	check_eq(reader.get_table("", {"x": 1}), {}, "empty document: root is an empty table")
+	check_eq(reader.exists(""), true, "empty document: root exists")
 	check_eq(reader.try_parse("# only a comment\n"), true, "comment-only document")
 
 
@@ -200,7 +206,7 @@ func test_reader_exists() -> void:
 	check_eq(reader.exists("missing"), false, "missing key")
 	check_eq(reader.exists("table.missing"), false, "missing nested key")
 	check_eq(reader.exists("str.child"), false, "path through a string")
-	check_eq(reader.exists(""), false, "empty path")
+	check_eq(reader.exists(""), true, "empty path is the root table")
 	check_eq(reader.exists("a["), false, "invalid path")
 	check_eq(reader.exists("dotted.key"), false, "a key with a dot is not reachable with a path")
 
@@ -364,7 +370,10 @@ func test_reader_get_table() -> void:
 	check_eq(reader.get_table("missing", {"x": 1}), {"x": 1}, "missing: custom default")
 	check_eq(reader.get_table("str", {"x": 1}), {"x": 1}, "string is not a table")
 	check_eq(reader.get_table("enemy", {"x": 1}), {"x": 1}, "array of tables is not a table")
-	check_eq(reader.get_table("", {"x": 1}), {"x": 1}, "empty path")
+	# 22 top-level values, plus the tables arrays, table and enemy
+	check_eq(reader.get_table("").size(), 22 + 3, "empty path is the root table")
+	check_eq(reader.get_table("")["table"], reader.get_table("table"), "root table contains the nested tables")
+	check_eq(reader.get_table("")["str"], "hello", "root table contains the top-level values")
 
 	var dates := new_reader("[t]\nd = 1979-05-27\nt = 07:32:00")
 	check_eq(dates.get_table("t"), {"d": "1979-05-27", "t": "07:32:00"}, "dates and times become strings")
@@ -389,7 +398,9 @@ func test_reader_get_table_keys() -> void:
 	check_eq(reader.get_table_keys("arrays", def).has("ints"), true, "table of arrays")
 
 	var keys := new_reader('1 = "a"\n"dotted.key" = "b"\n"with space" = "c"')
-	check_eq(sorted(keys.get_table_keys("", def)), ["def"], "empty path is not the root table")
+	check_eq(sorted(keys.get_table_keys("", def)), ["1", "dotted.key", "with space"], "empty path gives the root keys")
+	check_eq(sorted(reader.get_table_keys("")).slice(0, 4), ["1", "arrays", "date", "datetime"], "root keys include tables and values")
+	check_eq(reader.get_table_keys("").size(), 22 + 3, "root keys: every top-level key")
 
 	var nested := new_reader('[t]\n1 = "a"\n"dotted.key" = "b"\n"with space" = "c"')
 	check_eq(sorted(nested.get_table_keys("t")), ["1", "dotted.key", "with space"], "integer, dotted and quoted keys")
@@ -510,7 +521,6 @@ func test_writer_paths() -> void:
 	check_eq(writer.set_array("top.arr", [1]), false, "set_array: path through an int")
 	check_eq(writer.set_table("top.tbl", {"a": 1}), false, "set_table: path through an int")
 	check_eq(writer.set_array("", [1]), false, "set_array: empty path")
-	check_eq(writer.set_table("", {"a": 1}), false, "set_table: empty path")
 
 	var reader := read_back(writer, false)
 	check_eq(reader.get_int("top"), 1, "top-level key is stored")
@@ -657,6 +667,35 @@ func test_writer_set_table() -> void:
 	check_eq(unpruned.get_table("nested_none"), {"t": {}, "a": 1}, "nested table with nothing left is stored empty")
 
 
+func test_writer_set_table_root() -> void:
+	section("TomlWriter.set_table root")
+	var writer := new_writer()
+	writer.set_int("old", 1)
+	writer.set_int("t.old", 2)
+
+	check_eq(writer.set_table("", {"a": 1, "t": {"b": 2}}), true, "empty path replaces the document")
+	var reader := read_back(writer)
+	check_eq(reader.get_table(""), {"a": 1, "t": {"b": 2}}, "only the new contents are stored")
+	check_eq(reader.exists("old"), false, "old top-level values are gone")
+	check_eq(reader.exists("t.old"), false, "old nested values are gone")
+
+	check_eq(writer.set_int("c", 3), true, "setters work after replacing the document")
+	check_eq(read_back(writer).get_table(""), {"a": 1, "t": {"b": 2}, "c": 3}, "new value is added to the replaced document")
+
+	check_eq(writer.set_table("", {"v": Vector2(), "k": "keep"}), true, "some values unsupported")
+	check_eq(read_back(writer).get_table(""), {"k": "keep"}, "unsupported values are left out")
+
+	check_eq(writer.set_table("", {"v": Vector2()}), false, "all values unsupported")
+	check_eq(read_back(writer).get_table(""), {"k": "keep"}, "all values unsupported: document is unchanged")
+
+	check_eq(writer.set_table("", {}), true, "empty dictionary")
+	check_eq(writer.serialize(false), "", "empty dictionary clears the document")
+
+	# The other setters cannot store a value as the root
+	check_eq(writer.set_int("", 1), false, "set_int: empty path")
+	check_eq(writer.set_array("", [1]), false, "set_array: empty path")
+
+
 func test_writer_logging() -> void:
 	section("TomlWriter.enable_log")
 	# Logging must not change any results.
@@ -681,6 +720,10 @@ func test_round_trip() -> void:
 
 	var copy := read_back(writer)
 	check_eq(copy.get_table("table"), original.get_table("table"), "table survives a round trip")
+
+	var whole := new_writer()
+	check_eq(whole.set_table("", original.get_table("")), true, "write a whole document that was read")
+	check_eq(read_back(whole, false).get_table(""), original.get_table(""), "whole document survives a round trip without pruning, dates as strings")
 	check_eq(copy.get_array("enemy"), original.get_array("enemy"), "array of tables survives a round trip")
 	check_eq(copy.get_array("mixed"), original.get_array("arrays.mixed"), "mixed array survives, dates as strings")
 
