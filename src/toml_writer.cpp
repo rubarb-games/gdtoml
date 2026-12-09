@@ -37,8 +37,10 @@ void TomlWriter::enable_log(const bool val) {
 }
 
 String TomlWriter::serialize(bool prune = true) {
+    toml::table copy = tbl;
+
     if (prune) {
-        tbl.prune();
+        copy.prune();
     }
 
     toml::format_flags flags = 
@@ -46,7 +48,7 @@ String TomlWriter::serialize(bool prune = true) {
         toml::format_flags::allow_multi_line_strings;
 
     std::ostringstream stream;
-    stream << toml::toml_formatter{ tbl, flags };
+    stream << toml::toml_formatter{ copy, flags };
     return utils::to_string(stream.str());
 }
 
