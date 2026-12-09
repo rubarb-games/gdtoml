@@ -3,10 +3,10 @@ CompileFlags:
   CompilationDatabase: .
   # Add flags for all files in the project
   Add: [
-    "-std=c++20",          # Force the compiler to use C++20
+    "-std=c++17",          # Force the compiler to use C++17. Godot uses 17
     "-Wall",               # Enable all standard warnings
     "-Wextra",             # Enable extra warnings
-    "-Iinclude"            # Project specific include directory
+    "-Iinclude",           # Project specific include directory
     "-I/usr/local/include" # Add a global include directory
   ]
   # Remove flags that might break or confuse the language server
@@ -37,17 +37,24 @@ Diagnostics:
   ClangTidy:
     Add: [
       "bugprone-*",
-      "modernize-*",
+#      "modernize-*", # suggests using fancy C++. I don't want that
       "performance-*",
-      "cppcoreguidelines-*",
+#      "cppcoreguidelines-*", # suggests using fancy C++. I don't want that
       "readability-identifier-naming"
     ]
     Remove: [
       "modernize-use-trailing-return-type"
     ]
     CheckOptions:
-      readability-identifier-naming.VariableCase: camelCase
-      readability-identifier-naming.FunctionCase: camelCase
+      readability-identifier-naming.ClassCase: CamelCase
+      readability-identifier-naming.FunctionCase: lower_case
+      readability-identifier-naming.MethodCase: lower_case
+      readability-identifier-naming.VariableCase: lower_case
+      readability-identifier-naming.ParameterCase: lower_case
+      readability-identifier-naming.MemberCase: lower_case
+      readability-identifier-naming.NamespaceCase: lower_case
+#      readability-identifier-naming.VariableCase: camelCase
+#      readability-identifier-naming.FunctionCase: camelCase
 
 # --- Inline Editor Hints ---
 InlayHints:
