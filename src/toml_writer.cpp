@@ -32,7 +32,7 @@ void TomlWriter::enable_log(const bool val) {
     log_enabled = val;
 }
 
-String TomlWriter::serialize(bool prune = true) {
+String TomlWriter::serialize(bool prune) { // prune gets its default from DEFVAL
     toml::table copy = tbl;
 
     if (prune) {
