@@ -9,7 +9,7 @@
 #include "toml_writer.h"
 #include "utils.h"
 
-void TomlWriter::bindMethods() {
+void TomlWriter::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("enable_log", "value"), &TomlWriter::enable_log);
     godot::ClassDB::bind_method(D_METHOD("serialize", "prune"), &TomlWriter::serialize, DEFVAL(true));
     

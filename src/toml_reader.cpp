@@ -7,7 +7,7 @@
 #include "toml++/impl/parse_error.hpp"
 #include "utils.h"
 
-void TomlReader::bindMethods() {
+void TomlReader::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("try_parse", "content"), &TomlReader::try_parse);
     godot::ClassDB::bind_method(D_METHOD("enable_log", "value"), &TomlReader::enable_log);
     godot::ClassDB::bind_method(D_METHOD("exists", "path"), &TomlReader::exists);

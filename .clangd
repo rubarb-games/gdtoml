@@ -6,8 +6,8 @@ CompileFlags:
     "-std=c++17",          # Force the compiler to use C++17. Godot uses 17
     "-Wall",               # Enable all standard warnings
     "-Wextra",             # Enable extra warnings
-    "-Iinclude",           # Project specific include directory
-    "-I/usr/local/include" # Add a global include directory
+    "-Iinclude"           # Project specific include directory
+#    "-I/usr/local/include" # Add a global include directory
   ]
   # Remove flags that might break or confuse the language server
   Remove: [
@@ -53,6 +53,8 @@ Diagnostics:
       readability-identifier-naming.ParameterCase: lower_case
       readability-identifier-naming.MemberCase: lower_case
       readability-identifier-naming.NamespaceCase: lower_case
+      # Godot's own methods start with an underscore (_bind_methods, _ready, ...)
+      readability-identifier-naming.MethodIgnoredRegexp: '^_.*'
 #      readability-identifier-naming.VariableCase: camelCase
 #      readability-identifier-naming.FunctionCase: camelCase
 
