@@ -54,7 +54,7 @@ bool TomlReader::try_parse(const String& p_content) {
     if (!result) {
         if (log_enabled) {
             const toml::parse_error& err = result.error();
-            log("Could not parse content at lien {}, column {}: {}", err.source().begin.line, err.source().begin.column, err.description());
+            log("Could not parse content at line {}, column {}: {}", err.source().begin.line, err.source().begin.column, err.description());
         }
         return false;
     }
