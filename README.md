@@ -73,8 +73,7 @@ vsync = true
 
 ## Project settings
 
-In the project settings, you will find a section called "gdbuild". There is only one option at the moment.
-Options:
+In the project settings, you will find a section called "gdtoml". There is only one option at the moment.
 
 - **logging**: Turn on to enable logging. The setting itself doesn't actually do anything. You have to pass the setting value to TomlReader and TomlWriter. When the setting is located in project settings, it becomes easier to globally turn logging on or off, regardless of where in the code any of the TomlReader or TomlWriter classes are used. In a CI/CD system, you can this way easily toggle logging for different builds. This is how you use it:
 
@@ -83,6 +82,15 @@ var reader: TomlReader = TomlReader.new()
 reader.enable_log(Toml.enable_logging())
 ```
 
+## Logging
+
+Logging only reports problems: errors, warnings and values that were skipped. Nothing is printed when everything works. Messages start with `[gdtoml.toml_reader]` or `[gdtoml.toml_writer]`, and always include the path the message is about. For example:
+
+```
+[gdtoml.toml_reader] Could not parse content at line 3, column 7: ...
+[gdtoml.toml_writer] Skipped 'player.position': Vector2 cannot be stored in TOML.
+[gdtoml.toml_writer] Cannot store 'settings.width.px': 'width' holds a value of type int, not a table. Nothing was stored.
+```
 
 ## Paths
 
@@ -101,25 +109,58 @@ volume_master = 100
 volume_sfx = 50
 ```
 
-The version string is orphan, so it can be fetched by calling `get_string("version")`. The fullscreen boolean belongs to a section called 'settings', and has to be fetched by `get_bool("settings.fullscreen")`. The volume settings are one level deeper, and can be fetched by calling `get_int("settings.audio.volume_master")`.
+The version string is at the top level, so it can be fetched by calling `get_string("version")`. The fullscreen boolean belongs to a section called 'settings', and has to be fetched by `get_bool("settings.fullscreen")`. The volume settings are one level deeper, and can be fetched by calling `get_int("settings.audio.volume_master")`.
 
 To get the options list, you can use `get_string_arr("settings.options")`, which will return an array of type `Array[String]`. Or you can fetch one of the values directly by using `get_string("settings.options[1]")` to get the `right` value.
 
+### The empty path
+
+An empty path, `""`, means the root table: the whole document.
+
+- `reader.get_table("")` returns the whole document as a Dictionary.
+- `reader.get_table_keys("")` returns the top-level keys.
+- `reader.exists("")` returns true once a document has been parsed.
+- `writer.set_table("", {...})` replaces the whole document.
+
+The root is always a table, so the other functions treat an empty path as "not found" (reader) or as an invalid path (writer).
+
+### Limitations
+
+- **Array accessors only work when reading.** The `set_` functions on TomlWriter do not accept paths with array accessors, such as `settings.options[1]`. Use `set_array` to write the whole array instead.
+- **Keys containing a dot cannot be reached with a path.** TOML allows quoted keys like `"dotted.key" = 1`, but a path always splits at the dot. Such keys are still included in `get_table` and `get_table_keys`.
+- **Spaces are part of the key.** `"a . b"` is read as the keys `"a "` and `" b"`, so don't put spaces around the dots.
+
+## Value types
+
+TomlReader is strict about types. An int is only read as an int, and a float is only read as a float:
+
+| TOML value | `get_int` | `get_float` | `get_bool` |
+|---|---|---|---|
+| `x = 25` | 25 | default | default |
+| `x = 25.0` | default | 25.0 | default |
+| `x = true` | default | default | true |
+
+So if a float setting should be `5`, write `5.0` in the TOML file.
+
+Dates and times are returned as strings by `get_array` and `get_table`, for example `"1979-05-27"` or `"1979-05-27T07:32:00Z"`. `get_string` does not return them, because they are not TOML strings.
+
 ## Get Array functions
 
-TomlReader has several functions for getting arrays of specific types. When you use any of the functions that are specific to a type, such as `get_string_arr`, only values of type string will be returned, even if the array contains mixed values.
+TomlReader has several functions for getting arrays of specific types. When you use any of the functions that are specific to a type, such as `get_string_arr`, only values of that type will be returned, even if the array contains mixed values. The same strict rules apply as for single values: `get_float_arr` does not return ints.
 
 ```toml
 mixed_list = ["left", "right", 999, "down"]
 ```
 
 ```gdscript
-print(reader.get_string_arr("mixed_list))
+print(reader.get_string_arr("mixed_list"))
 ```
 
 Will print: `["left", "right", "down"]`
 
 ## TomlReader API
+
+All `get_` functions return the default value when no document has been parsed, when the path cannot be found, or when the value at the path has a different type. An empty string, `false`, an empty array or an empty table found in the document is returned as it is, not replaced by the default.
 
 ### Constructor
 
@@ -131,7 +172,7 @@ var reader: TomlReader = TomlReader.new()
 
 ### enable_log(enable: bool)
 
-Set to true to turn on logging for this instance of TomlReader. Logging will print all errors. Use the "gdbuild/logging" project setting to turn on and off logging globally. The Toml autoload has a function for getting the settings value. Use it like this:
+Set to true to turn on logging for this instance of TomlReader. See the section about logging. Use the "gdtoml/logging" project setting to turn on and off logging globally. The Toml autoload has a function for getting the settings value. Use it like this:
 
 ```gdscript
 var reader: TomlReader = TomlReader.new()
@@ -140,7 +181,8 @@ reader.enable_log(Toml.enable_logging())
 
 ### try_parse(content: String) -> bool
 
-Pass a string of the TOML file that you want to parse. If it succeeds, the function will return true.
+Pass a string of the TOML file that you want to parse. If it succeeds, the function will return true. Parsing a new string replaces the previous document. If parsing fails, the previous document is discarded too, and all `get_` functions return their default values until a parse succeeds.
+
 The Toml autoload has a function for loading a file and passing the contents to the TomlReader. Use it like this:
 
 ```gdscript
@@ -154,43 +196,43 @@ The `Toml.parse_file()` function accepts an array of file paths. It will iterate
 
 ### exists(path: String) -> bool
 
-Returns true when the Toml document has a node at the given path, and false when it doesn't.
+Returns true when the Toml document has a node at the given path, and false when it doesn't. Array accessors are supported, so `exists("settings.options[5]")` is false when the array has fewer than six values. An empty path returns true once a document has been parsed.
 
-### get_string(path: String, default_value: String = "") -> String
+### get_string(path: String, default: String = "") -> String
 
-Get a string value from the Toml document, using a path like described in the section about paths. If the value cannot be found, the default value will be returned. Defaults to an empty string.
+Get a string value from the Toml document, using a path like described in the section about paths. If the value cannot be found, or is not a string, the default value will be returned. Defaults to an empty string.
 
-### get_string_arr(path: String) -> Array[String]
+### get_string_arr(path: String, default: Array[String] = []) -> Array[String]
 
-Get an array of strings from the Toml document, using a path like described in the section about paths. If the value cannot be found, an empty Array[String] will be returned. Will only return string values, as explained in the section about Array functions.
+Get an array of strings from the Toml document, using a path like described in the section about paths. If the path cannot be found, or is not an array, the default value will be returned. Will only return string values, as explained in the section about Array functions.
 
-### get_int(path: String, default_value: int = 0) -> int
+### get_int(path: String, default: int = 0) -> int
 
-Get an int value from the Toml document, using a path like described in the section about paths. If the value cannot be found, the default value will be returned. Defaults to 0.
+Get an int value from the Toml document, using a path like described in the section about paths. If the value cannot be found, or is not an int, the default value will be returned. Defaults to 0.
 
-### get_int_arr(path: String) -> Array[int]
+### get_int_arr(path: String, default: Array[int] = []) -> Array[int]
 
-Get an array of int from the Toml document, using a path like described in the section about paths. If the value cannot be found, an empty Array[int] will be returned. Will only return int values, as explained in the section about Array functions.
+Get an array of ints from the Toml document, using a path like described in the section about paths. If the path cannot be found, or is not an array, the default value will be returned. Will only return int values, as explained in the section about Array functions.
 
-### get_float(path: String, default_value: float = 0.0) -> float
+### get_float(path: String, default: float = 0.0) -> float
 
-Get a float value from the Toml document, using a path like described in the section about paths. If the value cannot be found, the default value will be returned. Defaults to 0.0.
+Get a float value from the Toml document, using a path like described in the section about paths. If the value cannot be found, or is not a float, the default value will be returned. Defaults to 0.0. `inf`, `-inf` and `nan` are supported.
 
-### get_float_arr(path: String) -> Array[float]
+### get_float_arr(path: String, default: Array[float] = []) -> Array[float]
 
-Get an array of float from the Toml document, using a path like described in the section about paths. If the value cannot be found, an empty Array[float] will be returned. Will only return float values, as explained in the section about Array functions.
+Get an array of floats from the Toml document, using a path like described in the section about paths. If the path cannot be found, or is not an array, the default value will be returned. Will only return float values, as explained in the section about Array functions.
 
-### get_bool(path: String, default_value: bool = false) -> bool
+### get_bool(path: String, default: bool = false) -> bool
 
-Get a bool value from the Toml document, using a path like described in the section about paths. If the value cannot be found, the default value will be returned. Defaults to false.
+Get a bool value from the Toml document, using a path like described in the section about paths. If the value cannot be found, or is not a bool, the default value will be returned. Defaults to false.
 
-### get_bool_arr(path: String) -> Array[bool]
+### get_bool_arr(path: String, default: Array[bool] = []) -> Array[bool]
 
-Get an array of bool from the Toml document, using a path like described in the section about paths. If the value cannot be found, an empty Array[bool] will be returned. Will only return bool values, as explained in the section about Array functions.
+Get an array of bools from the Toml document, using a path like described in the section about paths. If the path cannot be found, or is not an array, the default value will be returned. Will only return bool values, as explained in the section about Array functions.
 
-### get_array(path: String) -> Array
+### get_array(path: String, default: Array = []) -> Array
 
-Get an array of all values from the Toml document, using a path like described in the section about paths. If the value cannot be found, an empty Array will be returned. When the array contains other arrays or tables, all of the content will be returned.
+Get an array of all values from the Toml document, using a path like described in the section about paths. If the path cannot be found, or is not an array, the default value will be returned. When the array contains other arrays or tables, all of the content will be returned. Dates and times are returned as strings.
 
 ```toml
 [[plugin]]
@@ -206,13 +248,13 @@ var plugins: Array = reader.get_array("plugin")
 
 The plugins variable will be an array of Dictionaries.
 
-### get_table(path: String) -> Dictionary
+### get_table(path: String, default: Dictionary = {}) -> Dictionary
 
-Returns a Dictionary of all values, including nested Dictionaries.
+Returns a Dictionary of all values in the table, including nested Dictionaries and Arrays. Dates and times are returned as strings. If the path cannot be found, or is not a table, the default value will be returned. Use an empty path to get the whole document.
 
-### get_table_keys(path: String) -> Array[String]
+### get_table_keys(path: String, default: Array[String] = []) -> Array[String]
 
-Returns an array of strings containing all the keys of a TOML table.
+Returns an array of strings containing all the keys of a TOML table. If the path cannot be found, or is not a table, the default value will be returned. Use an empty path to get the top-level keys of the document.
 
 ```toml
 [plugins]
@@ -224,36 +266,39 @@ backward = false
 var plugins: Array[String] = reader.get_table_keys("plugins")
 ```
 
-The plugins array will look like: `["forward", "backward"]`.
+The plugins array will look like: `["backward", "forward"]`. The keys are sorted alphabetically, not in the order of the file.
 
 ## TomlWriter API
 
-## Constructor
+### Constructor
 
 The constructor has no parameters. It creates an instance of the TomlWriter. TomlWriter inherits from RefCounted, so Godot will manage the memory for you.
 
-## enable_log(enable: bool)
+### enable_log(enable: bool)
 
-Set to true to turn on logging for this instance of TomlWriter. Logging will print all errors. Use the "gdbuild/logging" project setting to turn on and off logging globally. The Toml autoload has a function for getting the settings value. Use it like this:
+Set to true to turn on logging for this instance of TomlWriter. See the section about logging. Use the "gdtoml/logging" project setting to turn on and off logging globally. The Toml autoload has a function for getting the settings value. Use it like this:
 
 ```gdscript
 var writer: TomlWriter = TomlWriter.new()
 writer.enable_log(Toml.enable_logging())
 ```
 
-## serialize(prune: bool) -> String
+### serialize(prune: bool = true) -> String
 
-Serializes all the values added to the document via the `set_` functions, to a Godot String. The String can be written to a file using Godot's FileAccess API. When `prune` is true, any empty arrays and tables will be discarded. Useful for outputting a clean and tidy TOML.
+Serializes all the values added to the document via the `set_` functions, to a Godot String. The String can be written to a file using Godot's FileAccess API. When `prune` is true, any empty arrays and tables will be left out of the output. Useful for outputting a clean and tidy TOML. Pruning only affects the output: the values stored in the writer are not changed.
 
-## set_string(path: String, value: String) -> bool
+### set_string(path: String, value: String) -> bool
 
-Set a String value at a given path. Any missing parts of the path will be created before adding the key.
+Set a String value at a given path. Any missing tables along the path will be created. If the path already holds a value, it is replaced, even when the old value has a different type. When a value of a different type is replaced, for example a whole table replaced by a single value, it is logged as a warning.
 
-Returns true when the value was successfully set. In a later version, an error code will be returned, to inform you of why the value wasn't successfully set. Possible ways this function can fail:
+Returns true when the value was stored. Returns false, and stores nothing, when:
 
-- The path ends with an array accessor. Paths such as `grandchild.parent[2]` is not supported (yet).
-- Could not create the path. Either because the path contains an array accessor, or one of the path elements is not a table.
-- The value already exists.
+- The path is empty or has an empty part, such as `""`, `"a..b"` or `"a."`.
+- The path is not a valid path, such as `"a["`.
+- The path contains an array accessor, such as `"settings.options[1]"`.
+- A part of the path already holds a value that is not a table. For example `"settings.width.px"` when `settings.width` is an int.
+
+A failed call does not create any tables along the path.
 
 ```gdscript
 var writer: TomlWriter = TomlWriter.new()
@@ -277,37 +322,109 @@ name = "Laverne"
 name = "Bernard"
 ```
 
-## set_int(path: String, value: int) -> bool
+### set_int(path: String, value: int) -> bool
 
 Set an int value at a given path. See `set_string` for a more detailed description.
 
-## set_float(path: String, value: float) -> bool
+### set_float(path: String, value: float) -> bool
 
-Set a float value at a given path. See `set_string` for a more detailed description.
+Set a float value at a given path. The value is always stored as a float, so `set_float("x", 5)` is stored as `5.0`. `INF`, `-INF` and `NAN` are supported. See `set_string` for a more detailed description.
 
-## set_bool(path: String, value: bool) -> bool
+### set_bool(path: String, value: bool) -> bool
 
 Set a bool value at a given path. See `set_string` for a more detailed description.
 
-## set_array(path: String, value: Array) -> bool
+### set_array(path: String, value: Array) -> bool
 
-Insert an array at a given path. See `set_string` for a more detailed description.
+Store an array at a given path. The array may contain any of the supported value types, including nested arrays and Dictionaries. See the section about supported values below, and `set_string` for how paths are handled.
 
-## set_table(path: String, value: Dictionary) -> bool
+Values that cannot be stored in TOML are skipped, and logged. The rest of the array is stored, and the function returns true. If none of the values can be stored, nothing is stored and the function returns false. An empty array is stored as an empty array.
 
-Insert a table at a given path. See `set_string` for a more detailed description.
+```gdscript
+writer.set_array("items", [1, Vector2(1, 2), "sword"])
+```
+
+Stores `items = [ 1, "sword" ]`, and logs `Skipped 'items[1]': Vector2 cannot be stored in TOML.`
+
+### set_table(path: String, value: Dictionary) -> bool
+
+Store a Dictionary as a table at a given path. An existing table at the path is replaced, not merged. Use the other `set_` functions to add single values to an existing table.
+
+Keys can be String, StringName, int or float. Keys of other types are skipped. All keys are stored as strings, so `1` becomes `"1"`. If two keys become the same string, like `1` and `"1"`, only one of them is kept, and a warning is logged.
+
+Unsupported keys and values are skipped and logged, like with `set_array`. If nothing can be stored, nothing is stored and the function returns false.
+
+An empty path replaces the whole document:
+
+```gdscript
+writer.set_table("", reader.get_table(""))
+```
+
+`set_table("", {})` clears the document.
+
+### Supported values
+
+`set_array` and `set_table` can store these Godot types, at any depth:
+
+| Godot type | TOML |
+|---|---|
+| bool | boolean |
+| int | integer |
+| float | float |
+| String, StringName | string |
+| Array | array |
+| Dictionary | table |
+| PackedInt32Array, PackedInt64Array | array of integers |
+| PackedFloat32Array, PackedFloat64Array | array of floats |
+| PackedStringArray | array of strings |
+
+Everything else is skipped, including `null`, objects, vectors, colors, `PackedByteArray`, `PackedVector2Array`, `PackedVector3Array`, `PackedVector4Array` and `PackedColorArray`. TOML has no type for these, and gdtoml does not decide how your data should be represented. See the Toml autoload for examples of how to convert vectors. For `PackedByteArray`, consider storing `Marshalls.raw_to_base64(bytes)` as a string.
+
+A nested array or table is always stored, even when some of its values were skipped. If all of its values were skipped, it is stored empty, and `serialize()` leaves it out unless pruning is turned off.
+
+Notes on packed arrays:
+
+- **PackedFloat32Array** holds 32-bit floats, which cannot represent every decimal exactly. `0.1` is stored as `0.10000000149011612`, which is the exact value the array holds. Values like `0.5` and `2.0` are stored exactly.
+- **Passing a packed array directly to `set_array`**: Godot converts it to an Array before gdtoml receives it. A `PackedByteArray` passed this way is therefore stored as an array of ints, and a `PackedVector2Array` becomes an array of Vector2, which are skipped. Inside an Array or Dictionary, only the packed types in the table above are supported.
+- To read a packed array back, convert the typed array: `PackedInt32Array(reader.get_int_arr("path"))`.
 
 ## Toml
 
-The Toml autoload registers with your project when you enable the gdtoml addon. It's purpose to give you some utility functions for making it easier to work with TomlWriter and TomlReader. It already has functions for:
+The Toml autoload registers with your project when you enable the gdtoml addon. Its purpose is to give you some utility functions for making it easier to work with TomlWriter and TomlReader. It has functions for:
 
-- enable_logging() -> bool: Returns the value from "gdtoml/logging" in Project Settings.
-- parse_file(reader: TomlReader, paths: Array[String]) -> int: Loads and parses a TOML file.
+- `enable_logging() -> bool`: Returns the value from "gdtoml/logging" in Project Settings.
+- `parse_file(reader: TomlReader, paths: Array[String]) -> int`: Loads and parses the first file in `paths` that exists and contains valid TOML. Returns `OK`, or `ERR_CANT_OPEN` when none of the files could be loaded and parsed.
 
-There are also a couple of example functions for working with Vectors. TOML does not carry any information about what data type each of the values represent in your project. A data type such as a Vector can be represented in several different ways. gdtoml does not make any decisions for you for how to interpret your data. Feel free to extend the Toml class with any functions you might need for reading and writing data types.
+There are also a couple of example functions for working with vectors. TOML does not carry any information about what data type each of the values represent in your project. A data type such as a Vector can be represented in several different ways. gdtoml does not make any decisions for you for how to interpret your data. Feel free to extend the Toml class with any functions you might need for reading and writing data types.
+
+- `from_vec2(vec: Vector2) -> Array`, `to_vec2(arr: Array[float]) -> Vector2`
+- `from_vec2i(vec: Vector2i) -> Array`, `to_vec2i(arr: Array[int]) -> Vector2i`
+- `from_vec3(vec: Vector3) -> Array`, `to_vec3(arr: Array[float]) -> Vector3`
+- `from_vec3i(vec: Vector3i) -> Array`, `to_vec3i(arr: Array[int]) -> Vector3i`
+
+The `to_` functions return a zero vector when the array has the wrong number of values.
+
+```gdscript
+writer.set_array("player.position", Toml.from_vec2(player.position))
+# ...
+player.position = Toml.to_vec2(reader.get_float_arr("player.position"))
+```
 
 # For development
 
 The godot-cpp project is needed for letting gdtoml know about the Godot API. It's included as a git sub module, and must be initialized like this: `git submodule update --init --recursive`
 
-Depending on your choice of IDE, you might need to build the `compile_commands.json` file. Editors such as Sublime Text requires this file to give you code completion hints. Build the file like this: `scons compiledb`
+Depending on your choice of IDE, you might need to build the `compile_commands.json` file. Editors such as Sublime Text require this file to give you code completion hints. Build the file like this: `scons compiledb`. Build it again whenever godot-cpp, the include paths or the defines change. An outdated file makes the editor report missing headers and types, even though the project builds.
+
+## Tests
+
+`godot/new_script.gd` tests every function of TomlReader, TomlWriter and the Toml autoload. It is attached to the main scene, so running the project runs the tests. Failures are printed, followed by a summary per section. Set `SHOW_LOGS` at the top of the script to true to see gdtoml's log messages while the tests run.
+
+From the command line, build the addon and run the tests headless:
+
+```
+scons target=template_debug install
+.godot-editor/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot
+```
+
+In headless mode, the process exits with code 1 when a test fails, so it can be used in CI.

@@ -40,6 +40,7 @@ func _ready() -> void:
 	test_writer_set_array()
 	test_writer_set_table()
 	test_writer_set_table_root()
+	test_writer_packed_arrays()
 	test_writer_logging()
 	test_round_trip()
 
@@ -587,7 +588,7 @@ func test_writer_set_array() -> void:
 	check_eq(writer.set_array("partial", [1, Vector2(1, 2), "y", null]), true, "some values unsupported")
 	check_eq(writer.set_array("none", [Vector2(), Color(), null]), false, "all values unsupported")
 	check_eq(writer.set_array("object", [Node]), false, "object is unsupported")
-	check_eq(writer.set_array("packed", [PackedInt32Array([1, 2])]), false, "packed array is unsupported")
+	check_eq(writer.set_array("packed", [PackedVector2Array([Vector2()]), PackedByteArray([1])]), false, "unsupported packed arrays")
 	check_eq(writer.set_array("nested_partial", [[1, Vector2()], 2]), true, "nested array with an unsupported value")
 	check_eq(writer.set_array("nested_none", [[Vector2()], 2]), true, "nested array with only unsupported values")
 	check_eq(writer.set_array("only_nested_none", [[Vector2()]]), true, "only a nested array with only unsupported values")
@@ -607,7 +608,7 @@ func test_writer_set_array() -> void:
 	check_eq(reader.get_array("partial"), [1, "y"], "unsupported values are left out")
 	check_eq(reader.exists("none"), false, "all unsupported: nothing is stored")
 	check_eq(reader.exists("object"), false, "object: nothing is stored")
-	check_eq(reader.exists("packed"), false, "packed array: nothing is stored")
+	check_eq(reader.exists("packed"), false, "unsupported packed arrays: nothing is stored")
 	check_eq(reader.get_array("nested_partial"), [[1], 2], "nested array keeps its supported values")
 	check_eq(reader.get_array("nested_none"), [2], "nested array with nothing left is pruned")
 	check_eq(reader.exists("only_nested_none"), false, "array left with only empty arrays is pruned")
@@ -694,6 +695,75 @@ func test_writer_set_table_root() -> void:
 	# The other setters cannot store a value as the root
 	check_eq(writer.set_int("", 1), false, "set_int: empty path")
 	check_eq(writer.set_array("", [1]), false, "set_array: empty path")
+
+
+func test_writer_packed_arrays() -> void:
+	section("TomlWriter packed arrays")
+	var writer := new_writer()
+
+	var i32 := PackedInt32Array([1, -2, 2147483647, -2147483648])
+	var i64 := PackedInt64Array([1, 9223372036854775807, -9223372036854775807 - 1])
+	var f32 := PackedFloat32Array([0.5, -2.0, 0.1])
+	var f64 := PackedFloat64Array([0.1, 2.5, INF])
+	var strs := PackedStringArray(["a", "", "blåbær ✓"])
+
+	# Inside an array
+	check_eq(writer.set_array("in_array", [i32, i64, f32, f64, strs]), true, "all supported packed types in an array")
+	check_eq(writer.set_array("mixed", [1, PackedInt32Array([2, 3]), "x"]), true, "packed array next to other values")
+	check_eq(writer.set_array("empty", [PackedInt32Array()]), true, "empty packed array in an array")
+
+	# Inside a dictionary
+	check_eq(writer.set_table("in_table", {"i32": i32, "i64": i64, "f32": f32, "f64": f64, "strs": strs}), true, "all supported packed types in a table")
+	check_eq(writer.set_table("deep", {"t": {"p": PackedStringArray(["x"])}}), true, "packed array in a nested table")
+
+	# As the whole value of set_array: Godot converts it to an Array first
+	check_eq(writer.set_array("top_i32", i32), true, "PackedInt32Array as the array")
+	check_eq(writer.set_array("top_strs", strs), true, "PackedStringArray as the array")
+
+	# Still unsupported
+	check_eq(writer.set_array("bytes", [PackedByteArray([1, 2])]), false, "PackedByteArray is unsupported")
+	check_eq(writer.set_array("vec2", [PackedVector2Array([Vector2(1, 2)])]), false, "PackedVector2Array is unsupported")
+	check_eq(writer.set_array("vec3", [PackedVector3Array([Vector3()])]), false, "PackedVector3Array is unsupported")
+	check_eq(writer.set_array("vec4", [PackedVector4Array([Vector4()])]), false, "PackedVector4Array is unsupported")
+	check_eq(writer.set_array("colors", [PackedColorArray([Color()])]), false, "PackedColorArray is unsupported")
+	check_eq(writer.set_table("partial", {"ok": PackedInt32Array([1]), "bytes": PackedByteArray([1])}), true, "supported and unsupported packed arrays in a table")
+
+	var reader := read_back(writer, false)
+	var arr := reader.get_array("in_array")
+	check_eq(arr[0], [1, -2, 2147483647, -2147483648], "PackedInt32Array in an array, int32 min and max")
+	check_eq(arr[1], [1, 9223372036854775807, -9223372036854775807 - 1], "PackedInt64Array in an array, int64 min and max")
+	check_eq(arr[2], [0.5, -2.0, float(f32[2])], "PackedFloat32Array in an array")
+	check_eq(arr[3], [0.1, 2.5, INF], "PackedFloat64Array in an array")
+	check_eq(arr[4], ["a", "", "blåbær ✓"], "PackedStringArray in an array")
+	check_eq(reader.get_array("mixed"), [1, [2, 3], "x"], "packed array next to other values")
+	check_eq(reader.get_array("empty"), [[]], "empty packed array is stored empty")
+	check_eq(read_back(writer).exists("empty"), false, "empty packed array is pruned")
+
+	check_eq(reader.get_int_arr("in_table.i32"), [1, -2, 2147483647, -2147483648], "PackedInt32Array in a table")
+	check_eq(reader.get_int_arr("in_table.i64"), [1, 9223372036854775807, -9223372036854775807 - 1], "PackedInt64Array in a table")
+	check_eq(reader.get_float_arr("in_table.f32"), [0.5, -2.0, float(f32[2])], "PackedFloat32Array in a table")
+	check_eq(reader.get_float_arr("in_table.f64"), [0.1, 2.5, INF], "PackedFloat64Array in a table")
+	check_eq(reader.get_string_arr("in_table.strs"), ["a", "", "blåbær ✓"], "PackedStringArray in a table")
+	check_eq(reader.get_string_arr("deep.t.p"), ["x"], "packed array in a nested table")
+	check_eq(reader.get_int_arr("top_i32"), [1, -2, 2147483647, -2147483648], "PackedInt32Array as the array")
+	check_eq(reader.get_string_arr("top_strs"), ["a", "", "blåbær ✓"], "PackedStringArray as the array")
+	check_eq(reader.get_table("partial"), {"ok": [1]}, "unsupported packed array in a table is left out")
+
+	# Float32 values are stored exactly as they are held in memory
+	check_eq(reader.get_float("in_table.f32[0]"), 0.5, "float32 0.5 is exact")
+	check(reader.get_float("in_table.f32[2]") != 0.1, "float32 0.1 is not exactly 0.1")
+	check(is_equal_approx(reader.get_float("in_table.f32[2]"), 0.1), "float32 0.1 is close to 0.1")
+
+	# Converting back to packed arrays gives the original
+	check_eq(PackedInt32Array(reader.get_int_arr("in_table.i32")), i32, "PackedInt32Array round trip")
+	check_eq(PackedInt64Array(reader.get_int_arr("in_table.i64")), i64, "PackedInt64Array round trip")
+	check_eq(PackedFloat32Array(reader.get_float_arr("in_table.f32")), f32, "PackedFloat32Array round trip")
+	check_eq(PackedFloat64Array(reader.get_float_arr("in_table.f64")), f64, "PackedFloat64Array round trip")
+	check_eq(PackedStringArray(reader.get_string_arr("in_table.strs")), strs, "PackedStringArray round trip")
+
+	var root := new_writer()
+	check_eq(root.set_table("", {"p": PackedInt64Array([5])}), true, "packed array in the root table")
+	check_eq(read_back(root).get_int_arr("p"), [5], "packed array in the root table round trip")
 
 
 func test_writer_logging() -> void:

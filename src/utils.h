@@ -161,6 +161,58 @@ inline std::string_view display_path(const std::string& path) {
     return path;
 }
 
+// Converts a packed array of ints, floats or strings to a TOML array.
+// Only called for the packed types listed in array_to_toml and
+// dictionary_to_toml. Other packed arrays, like PackedVector2Array, are not
+// supported, just like Vector2 is not. PackedByteArray is not supported
+// either: it usually holds binary data, which is better stored as base64.
+inline void packed_array_to_toml(const Variant& value, toml::array& output) {
+    switch (value.get_type()) {
+        case Variant::PACKED_INT32_ARRAY: {
+            PackedInt32Array packed = value;
+            for (int64_t i = 0; i < packed.size(); ++i) {
+                output.push_back(static_cast<int64_t>(packed[i]));
+            }
+            break;
+        }
+
+        case Variant::PACKED_INT64_ARRAY: {
+            PackedInt64Array packed = value;
+            for (int64_t i = 0; i < packed.size(); ++i) {
+                output.push_back(packed[i]);
+            }
+            break;
+        }
+
+        case Variant::PACKED_FLOAT32_ARRAY: {
+            PackedFloat32Array packed = value;
+            for (int64_t i = 0; i < packed.size(); ++i) {
+                output.push_back(static_cast<double>(packed[i]));
+            }
+            break;
+        }
+
+        case Variant::PACKED_FLOAT64_ARRAY: {
+            PackedFloat64Array packed = value;
+            for (int64_t i = 0; i < packed.size(); ++i) {
+                output.push_back(packed[i]);
+            }
+            break;
+        }
+
+        case Variant::PACKED_STRING_ARRAY: {
+            PackedStringArray packed = value;
+            for (int64_t i = 0; i < packed.size(); ++i) {
+                output.push_back(to_str(packed[i]));
+            }
+            break;
+        }
+
+        default:
+            break;
+    }
+}
+
 inline bool is_supported_key(Variant::Type type) {
     return type == Variant::STRING
         || type == Variant::STRING_NAME
@@ -224,6 +276,17 @@ inline SerializeResult array_to_toml(const Array& array, toml::array& output, co
                     nested_skipped = true;
                 }
                 output.push_back(std::move(nested));
+                break;
+            }
+
+            case Variant::PACKED_INT32_ARRAY:
+            case Variant::PACKED_INT64_ARRAY:
+            case Variant::PACKED_FLOAT32_ARRAY:
+            case Variant::PACKED_FLOAT64_ARRAY:
+            case Variant::PACKED_STRING_ARRAY: {
+                toml::array packed;
+                packed_array_to_toml(value, packed);
+                output.push_back(std::move(packed));
                 break;
             }
 
@@ -299,6 +362,17 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
                     nested_skipped = true;
                 }
                 output.insert_or_assign(key_str, std::move(nested));
+                break;
+            }
+
+            case Variant::PACKED_INT32_ARRAY:
+            case Variant::PACKED_INT64_ARRAY:
+            case Variant::PACKED_FLOAT32_ARRAY:
+            case Variant::PACKED_FLOAT64_ARRAY:
+            case Variant::PACKED_STRING_ARRAY: {
+                toml::array packed;
+                packed_array_to_toml(value, packed);
+                output.insert_or_assign(key_str, std::move(packed));
                 break;
             }
 
