@@ -19,13 +19,12 @@ class TomlWriter : public RefCounted {
 
 private:
     toml::table tbl;
-    bool log_enabled;
+    bool log_enabled = false;
 
 protected:
     static void _bind_methods();
 
 public:
-    TomlWriter();
     ~TomlWriter() override = default;
 
     void enable_log(bool val);

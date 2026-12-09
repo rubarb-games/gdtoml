@@ -30,11 +30,6 @@ void TomlReader::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("get_table_keys", "path", "default"), &TomlReader::get_table_keys, DEFVAL(TypedArray<String>{}));
 }
 
-TomlReader::TomlReader() {
-    log_enabled = false;
-    has_doc = false;
-}
-
 void TomlReader::enable_log(bool val) {
     log_enabled = val;
 }

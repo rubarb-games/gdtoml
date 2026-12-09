@@ -24,9 +24,9 @@ class TomlReader : public RefCounted {
 
 private:
     toml::table doc;
-    bool has_doc;
+    bool has_doc = false;
 
-    bool log_enabled;
+    bool log_enabled = false;
 
     template<typename... Args>
     void log(fmt::format_string<Args...> format, Args&&... args) const {
@@ -64,7 +64,6 @@ protected:
     static void _bind_methods();
 
 public:
-    TomlReader();
     ~TomlReader() override = default;
 
     bool try_parse(const String& p_content);

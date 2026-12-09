@@ -22,11 +22,6 @@ void TomlWriter::_bind_methods() {
     godot::ClassDB::bind_method(D_METHOD("set_table", "path", "dictionary"), &TomlWriter::set_table);
 }
 
-TomlWriter::TomlWriter() {
-    tbl = toml::table{};
-    log_enabled = false;
-}
-
 // Only warnings, errors and skipped values are logged.
 void TomlWriter::enable_log(bool val) {
     log_enabled = val;
