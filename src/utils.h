@@ -10,6 +10,7 @@
 #include "toml++/toml.hpp"
 
 #include <cstdint>
+#include <utility>
 #include <string_view>
 #include <memory>
 #include <optional>
@@ -52,91 +53,96 @@ inline String to_string(const std::string_view& p_string_view) {
     return String::utf8(p_string_view.data(), p_string_view.length());
 }
 
-// Creates a set of nested tables, starting at the provided root node.
-inline toml::table* create_path(
-    toml::table& root, 
-    const toml::path& path
-    ) {
-    
-    if (path.empty()) {
-        return nullptr;
-    }
-
-    toml::table* current = &root;
-
-    // Traverse all components except the leaf.
-    for (size_t i = 0; i < path.size() - 1; ++i) {
-        const auto& component = path[i];
-
-        // A toml::path supports array indices, like [2] to get a specific
-        // element from an array. Can't see a reason for supporting array
-        // indices when creating a node hierarchy. This is for creating
-        // a set of nested tables.
-        if (component.type() != toml::path_component_type::key) {
-            return nullptr;
-        }
-
-        const auto& key = component.key();
-        auto it = current->find(key);
-
-        // node->end() is an iterator pointing to the position after
-        // the last key-value pair of the table.
-        // When find() could not find a key, it will point to the position 
-        // after the last key-value pair. 
-        if (it == current->end()) {
-            auto result = current->insert(key, toml::table{});
-            // result.first is an iterator. It points to the position
-            // where the newly created table was inserted
-            it = result.first;
-        }
-
-        // at this point, it points to the key-value pair either
-        // found by find() or created by insert(). it->first is the
-        // key, and it->second is the value.
-        current = it->second.as_table();
-
-        if (!current) {
-            // std::cerr << "Path component is not a table: "
-            //           << key << '\n';
-            return nullptr;
-        }
-    }
-
-    return current;
+// Prints a log message from the writer. Takes a format string and the values
+// for it, like fmt::format: log_writer("Skipped '{}'", path)
+template<typename... Args>
+inline void log_writer(fmt::format_string<Args...> format, Args&&... args) {
+    std::string message = "[gdtoml.toml_writer] " + fmt::format(format, std::forward<Args>(args)...);
+    UtilityFunctions::print(to_string(message));
 }
 
-// TODO: return an error code, to enable more informative logging on the calling side
+inline std::string type_name(toml::node_type type) {
+    switch (type) {
+        case toml::node_type::table:          return "table";
+        case toml::node_type::array:          return "array";
+        case toml::node_type::string:         return "string";
+        case toml::node_type::integer:        return "int";
+        case toml::node_type::floating_point: return "float";
+        case toml::node_type::boolean:        return "bool";
+        case toml::node_type::date:           return "date";
+        case toml::node_type::time:           return "time";
+        case toml::node_type::date_time:      return "date-time";
+        default:                              return "none";
+    }
+}
+
+// Stores value at path, creating any missing tables along the way.
+// An existing value at path is replaced. Returns false, and logs why, when
+// nothing could be stored.
 template <typename T>
-inline bool inject_value(toml::table& doc, const toml::path& path, T value) {
+inline bool inject_value(toml::table& doc, const std::string& path_str, T value, bool log_enabled) {
+    // toml::path is empty when path_str is not a valid path.
+    toml::path path{ path_str };
     if (path.empty()) {
+        if (log_enabled) {
+            log_writer("'{}' is not a valid path. Nothing was stored.", path_str);
+        }
         return false;
     }
 
-    // utils::create_path can only create the path up to, but not
-    // including, the leaf node. The leaf node might be an array 
-    // index, which is not supported in this case.
-    const auto& leaf = path[path.size() - 1];
-    if (leaf.type() != toml::path_component_type::key) {
-        return false;
+    // The whole path is checked before anything is created, so a failed
+    // call does not leave empty tables behind.
+    for (size_t i = 0; i < path.size(); ++i) {
+        // toml++ reads "" and "a..b" as paths with empty keys. That is valid
+        // TOML, but from GDScript it is almost certainly a mistake.
+        if (path[i].type() == toml::path_component_type::key && path[i].key().empty()) {
+            if (log_enabled) {
+                log_writer("Path '{}' is empty or has an empty part. Nothing was stored.", path_str);
+            }
+            return false;
+        }
+
+        // Array indices, like [2], are not supported.
+        if (path[i].type() != toml::path_component_type::key) {
+            if (log_enabled) {
+                log_writer("Path '{}' contains an array index. Array indices are not supported when setting values. Nothing was stored.", path_str);
+            }
+            return false;
+        }
     }
 
-    // parent is an std::optional
-    toml::table* parent = utils::create_path(doc, path);
-    if (parent == nullptr) {
-        return false;
+    // Walk every component except the last one, creating missing tables.
+    toml::table* parent = &doc;
+    for (size_t i = 0; i < path.size() - 1; ++i) {
+        const std::string& key = path[i].key();
+        toml::node* node = parent->get(key);
+
+        if (node == nullptr) {
+            // insert() returns a pair. .first points to the new key-value pair.
+            parent = parent->insert(key, toml::table{}).first->second.as_table();
+            continue;
+        }
+
+        parent = node->as_table();
+        if (parent == nullptr) {
+            if (log_enabled) {
+                log_writer("Cannot store '{}': '{}' holds a value of type {}, not a table. Nothing was stored.", path_str, key, type_name(node->type()));
+            }
+            return false;
+        }
     }
 
-    // auto& table = parent->get();
-    const auto& key = leaf.key();
+    const std::string& key = path[path.size() - 1].key();
 
-    // insert_or_assign() overwrites an existing value. Its .second is false
-    // when it overwrote, so it can't be used as the result here.
+    // Replacing a value with one of another type is allowed, but it may be a
+    // mistake, for example when a whole table is replaced by a single value.
+    const toml::node* existing = parent->get(key);
+    if (existing != nullptr && existing->type() != toml::impl::node_type_of<T> && log_enabled) {
+        log_writer("Replaced a value of type {} at '{}' with a value of type {}.", type_name(existing->type()), path_str, type_name(toml::impl::node_type_of<T>));
+    }
+
     parent->insert_or_assign(key, std::move(value));
     return true;
-}
-
-inline void log_writer(const std::string& message) {
-    UtilityFunctions::print(to_string("[gdtoml.toml_writer] " + message));
 }
 
 inline bool is_supported_key(Variant::Type type) {
@@ -208,7 +214,7 @@ inline SerializeResult array_to_toml(const Array& array, toml::array& output, co
             default:
                 skipped++;
                 if (log_enabled) {
-                    log_writer(fmt::format("Skipped '{}[{}]': {} cannot be stored in TOML.", path, i, to_str(Variant::get_type_name(value.get_type()))));
+                    log_writer("Skipped '{}[{}]': {} cannot be stored in TOML.", path, i, to_str(Variant::get_type_name(value.get_type())));
                 }
                 break;
         }
@@ -231,13 +237,18 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
         if (!is_supported_key(key.get_type())) {
             skipped++;
             if (log_enabled) {
-                log_writer(fmt::format("Skipped key '{}' in '{}': {} cannot be used as a TOML key.", to_str(key), path, to_str(Variant::get_type_name(key.get_type()))));
+                log_writer("Skipped key '{}' in '{}': {} cannot be used as a TOML key.", to_str(key), path, to_str(Variant::get_type_name(key.get_type())));
             }
             continue;
         }
 
         std::string key_str = to_str(key);
         const Variant& value = dictionary[key];
+
+        // Different Godot keys can become the same TOML key, like 1 and "1".
+        if (log_enabled && output.contains(key_str)) {
+            log_writer("More than one key in '{}' becomes '{}' in TOML. Only the last one is kept.", path, key_str);
+        }
 
         switch (value.get_type()) {
             case Variant::BOOL:
@@ -278,7 +289,7 @@ inline SerializeResult dictionary_to_toml(const Dictionary& dictionary, toml::ta
             default:
                 skipped++;
                 if (log_enabled) {
-                    log_writer(fmt::format("Skipped '{}.{}': {} cannot be stored in TOML.", path, key_str, to_str(Variant::get_type_name(value.get_type()))));
+                    log_writer("Skipped '{}.{}': {} cannot be stored in TOML.", path, key_str, to_str(Variant::get_type_name(value.get_type())));
                 }
                 break;
         }
@@ -336,21 +347,6 @@ inline Variant to_variant(const toml::node& node) {
         default: {
             return {};
         }
-    }
-}
-
-inline std::string type_name(toml::node_type type) {
-    switch (type) {
-        case toml::node_type::table:          return "table";
-        case toml::node_type::array:          return "array";
-        case toml::node_type::string:         return "string";
-        case toml::node_type::integer:        return "int";
-        case toml::node_type::floating_point: return "float";
-        case toml::node_type::boolean:        return "bool";
-        case toml::node_type::date:           return "date";
-        case toml::node_type::time:           return "time";
-        case toml::node_type::date_time:      return "date-time";
-        default:                              return "none";
     }
 }
 

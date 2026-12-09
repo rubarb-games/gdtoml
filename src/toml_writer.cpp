@@ -27,13 +27,9 @@ TomlWriter::TomlWriter() {
     log_enabled = false;
 }
 
+// Only warnings, errors and skipped values are logged.
 void TomlWriter::enable_log(const bool val) {
     log_enabled = val;
-    if (log_enabled) {
-        log("Enable logging");
-    } else {
-        log("Disable logging");
-    }
 }
 
 String TomlWriter::serialize(bool prune = true) {
@@ -55,19 +51,19 @@ String TomlWriter::serialize(bool prune = true) {
 // Basic data types
 
 bool TomlWriter::set_string(const String& p_path, const String& p_value) {
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, utils::to_str(p_value));
+    return utils::inject_value(tbl, utils::to_str(p_path), utils::to_str(p_value), log_enabled);
 }
 
 bool TomlWriter::set_int(const String& p_path, const int64_t p_value) {
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<int64_t>(p_value));
+    return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 
 bool TomlWriter::set_float(const String& p_path, const double p_value) {
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<double>(p_value));
+    return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 
 bool TomlWriter::set_bool(const String& p_path, const bool p_value) {
-    return utils::inject_value(tbl, toml::path{ utils::to_str(p_path) }, static_cast<bool>(p_value));
+    return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 
 // Array
@@ -80,12 +76,12 @@ bool TomlWriter::set_array(const String& p_path, const Array& p_array) {
     toml::array array;
     if (utils::array_to_toml(p_array, array, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
         if (log_enabled) {
-            log("None of the values for '{}' could be serialized. Nothing was stored.", path);
+            utils::log_writer("None of the values for '{}' could be serialized. Nothing was stored.", path);
         }
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ path }, std::move(array));
+    return utils::inject_value(tbl, path, std::move(array), log_enabled);
 }
 
 // Table
@@ -98,10 +94,10 @@ bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary)
     toml::table table;
     if (utils::dictionary_to_toml(p_dictionary, table, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
         if (log_enabled) {
-            log("None of the values for '{}' could be serialized. Nothing was stored.", path);
+            utils::log_writer("None of the values for '{}' could be serialized. Nothing was stored.", path);
         }
         return false;
     }
 
-    return utils::inject_value(tbl, toml::path{ path }, std::move(table));
+    return utils::inject_value(tbl, path, std::move(table), log_enabled);
 }

@@ -21,12 +21,6 @@ private:
     toml::table tbl;
     bool log_enabled;
 
-    template<typename... Args>
-    void log(fmt::format_string<Args...> format, Args&&... args) const {
-        std::string s = "[gdtoml.toml_writer] " + fmt::format(format, std::forward<Args>(args)...);
-        UtilityFunctions::print(utils::to_string(s));
-    }
-
 protected:
     static void _bind_methods();
 
