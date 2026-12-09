@@ -268,6 +268,28 @@ var plugins: Array[String] = reader.get_table_keys("plugins")
 
 The plugins array will look like: `["backward", "forward"]`. The keys are sorted alphabetically, not in the order of the file.
 
+### get_instance(path: String, script: Script) -> TomlSerializable
+
+Creates an instance of a class that extends TomlSerializable, and fills it from the table at the given path. See the section about TomlSerializable.
+
+```gdscript
+var player: Player = reader.get_instance("player", Player)
+```
+
+Returns null when the path cannot be found, is not a table, or the class cannot be created. Values that cannot be read keep their default values. An empty path reads from the root table.
+
+### fill_instance(path: String, instance: TomlSerializable) -> bool
+
+Fills an existing instance from the table at the given path. Variables that are missing from the table keep their current value. This is useful when other code already has a reference to the object, or for layered settings:
+
+```gdscript
+var settings := Settings.new()
+defaults_reader.fill_instance("", settings)   # all settings
+user_reader.fill_instance("", settings)       # only the ones the player changed
+```
+
+Returns true when every value in the table was read. Returns false when the path cannot be found, or a value could not be read, fully or partly. The other values are still set. Unknown keys do not make it return false.
+
 ## TomlWriter API
 
 ### Constructor
@@ -362,6 +384,14 @@ writer.set_table("", reader.get_table(""))
 
 `set_table("", {})` clears the document.
 
+### set_instance(path: String, instance: TomlSerializable) -> bool
+
+Stores an object that extends TomlSerializable as a table at the given path. See the section about TomlSerializable for what is written. Like `set_table`, it replaces an existing table, and an empty path replaces the whole document.
+
+Returns false, and stores nothing, when the instance is null, the path is invalid, or none of the variables could be stored.
+
+TomlSerializable objects can also be stored in Arrays and Dictionaries passed to `set_array` and `set_table`.
+
 ### Supported values
 
 `set_array` and `set_table` can store these Godot types, at any depth:
@@ -377,8 +407,9 @@ writer.set_table("", reader.get_table(""))
 | PackedInt32Array, PackedInt64Array | array of integers |
 | PackedFloat32Array, PackedFloat64Array | array of floats |
 | PackedStringArray | array of strings |
+| TomlSerializable | table, see the section about TomlSerializable |
 
-Everything else is skipped, including `null`, objects, vectors, colors, `PackedByteArray`, `PackedVector2Array`, `PackedVector3Array`, `PackedVector4Array` and `PackedColorArray`. TOML has no type for these, and gdtoml does not decide how your data should be represented. See the Toml autoload for examples of how to convert vectors. For `PackedByteArray`, consider storing `Marshalls.raw_to_base64(bytes)` as a string.
+Everything else is skipped, including `null`, other objects, vectors, colors, `PackedByteArray`, `PackedVector2Array`, `PackedVector3Array`, `PackedVector4Array` and `PackedColorArray`. TOML has no type for these, and gdtoml does not decide how your data should be represented. See the Toml autoload for examples of how to convert vectors. For `PackedByteArray`, consider storing `Marshalls.raw_to_base64(bytes)` as a string.
 
 A nested array or table is always stored, even when some of its values were skipped. If all of its values were skipped, it is stored empty, and `serialize()` leaves it out unless pruning is turned off.
 
@@ -387,6 +418,135 @@ Notes on packed arrays:
 - **PackedFloat32Array** holds 32-bit floats, which cannot represent every decimal exactly. `0.1` is stored as `0.10000000149011612`, which is the exact value the array holds. Values like `0.5` and `2.0` are stored exactly.
 - **Passing a packed array directly to `set_array`**: Godot converts it to an Array before gdtoml receives it. A `PackedByteArray` passed this way is therefore stored as an array of ints, and a `PackedVector2Array` becomes an array of Vector2, which are skipped. Inside an Array or Dictionary, only the packed types in the table above are supported.
 - To read a packed array back, convert the typed array: `PackedInt32Array(reader.get_int_arr("path"))`.
+
+## TomlSerializable
+
+TomlSerializable lets you write and read whole objects, instead of one value at a time. Inherit from it, and every variable in your script is written and read, including `@export` variables. Constants and static variables are not.
+
+```gdscript
+class_name Player
+extends TomlSerializable
+
+var name := ""
+var health := 100
+var weapon: Weapon                 # Weapon also extends TomlSerializable
+var inventory: Array[Item] = []    # Item also extends TomlSerializable
+```
+
+```gdscript
+# Writing
+var writer := TomlWriter.new()
+writer.set_instance("player", player)
+
+# Reading
+var reader := TomlReader.new()
+reader.try_parse(text)
+var player: Player = reader.get_instance("player", Player)
+```
+
+Writes:
+
+```toml
+[player]
+health = 100
+name = "Bernard"
+
+[player.weapon]
+damage = 7
+name = "Sword"
+
+[[player.inventory]]
+count = 3
+name = "Potion"
+```
+
+### What is written
+
+| Variable | Written as |
+|---|---|
+| A supported type, see "Supported values" | the value |
+| Another TomlSerializable | a nested table |
+| An Array or Dictionary of TomlSerializable | an array of tables, or a table of tables |
+| `null` | left out, because TOML has no null |
+| Anything else, like `Vector2` or a `Node` | passed to `_to_toml()`, see below |
+| An unsupported value inside an Array or Dictionary | left out, and logged. See "Hooks only get the class's own variables" |
+
+A typed Array or Dictionary of an unsupported type, like `Array[Vector2]`, is passed to `_to_toml()` as a whole.
+
+If two objects refer to each other, the reference back is left out, and logged. Otherwise they would be written forever.
+
+### What is read
+
+- Variables that are missing from the TOML keep the value they have. New variables in a class get their default value when an older save file is loaded.
+- Keys in the TOML that the class has no variable for are ignored. They are logged when logging is enabled.
+- A nested object variable that is `null`, like `var weapon: Weapon`, is created from its class. The class must have a `class_name`, and its `_init()` must not take arguments.
+- A nested object variable that already holds an object, like `var weapon := Weapon.new()`, is filled instead.
+- Typed arrays and dictionaries keep their type. Objects in an `Array[Item]` are created as `Item`. Keys of a `Dictionary[int, String]` are written as strings, and turned back into ints.
+- The types must match exactly, like in the `get_` functions. A TOML int is not read into a float variable. Values that don't match are passed to `_from_toml()`, see below.
+
+TOML does not store class names. A table can be read into any class, and only the variables with matching names are set.
+
+### Optional methods
+
+Override these in your class when you need them. They are all optional.
+
+```gdscript
+# Variables that are not written or read.
+func _toml_exclude_props() -> PackedStringArray:
+    return ["cached_target", "spawn_timer"]
+
+# Called when writing a value TOML cannot store.
+# Return a value TOML can store, or null to leave the variable out.
+func _to_toml(property: StringName, value: Variant) -> Variant:
+    match property:
+        &"position": return Toml.from_vec2(value)
+        &"texture": return value.resource_path
+    return null
+
+# Called when a TOML value does not match the type of the variable.
+# Return the converted value, or null to keep the current value.
+func _from_toml(property: StringName, value: Variant) -> Variant:
+    match property:
+        &"position": return Toml.to_vec2(value)
+        &"texture": return load(value)
+    return null
+```
+
+`_to_toml()` and `_from_toml()` are only called for values gdtoml cannot handle by itself. Every other variable is written and read without them.
+
+### Hooks only get the class's own variables
+
+The hooks are called for the variables of the class, and nothing else. A value inside an Array or a Dictionary is never passed to them. If a Dictionary holds a `Vector3`, the `Vector3` is left out, and logged.
+
+The reason is reading: a variable has a declared type, so gdtoml knows when a TOML value doesn't match it and calls `_from_toml()`. A value inside a Dictionary has no declared type, so an array like `[1.0, 2.0, 3.0]` is read back as an array, and there is never a reason to call the hook.
+
+Use a class that extends TomlSerializable instead of a Dictionary. Each class has its own hooks, so two variables with the same name in different classes don't clash:
+
+```gdscript
+class_name Waypoint
+extends TomlSerializable
+
+var name := ""
+var position := Vector3.ZERO    # handled by Waypoint's hooks
+
+func _to_toml(property: StringName, value: Variant) -> Variant:
+    if property == &"position": return Toml.from_vec3(value)
+    return null
+
+func _from_toml(property: StringName, value: Variant) -> Variant:
+    if property == &"position": return Toml.to_vec3(value)
+    return null
+```
+
+```gdscript
+class_name Route
+extends TomlSerializable
+
+var position := Vector2.ZERO          # handled by Route's hooks
+var waypoints: Array[Waypoint] = []   # each position handled by Waypoint's hooks
+```
+
+The TOML looks the same as with an array of Dictionaries, and the values come back with the right types.
 
 ## Toml
 
@@ -397,10 +557,10 @@ The Toml autoload registers with your project when you enable the gdtoml addon. 
 
 There are also a couple of example functions for working with vectors. TOML does not carry any information about what data type each of the values represent in your project. A data type such as a Vector can be represented in several different ways. gdtoml does not make any decisions for you for how to interpret your data. Feel free to extend the Toml class with any functions you might need for reading and writing data types.
 
-- `from_vec2(vec: Vector2) -> Array`, `to_vec2(arr: Array[float]) -> Vector2`
-- `from_vec2i(vec: Vector2i) -> Array`, `to_vec2i(arr: Array[int]) -> Vector2i`
-- `from_vec3(vec: Vector3) -> Array`, `to_vec3(arr: Array[float]) -> Vector3`
-- `from_vec3i(vec: Vector3i) -> Array`, `to_vec3i(arr: Array[int]) -> Vector3i`
+- `from_vec2(vec: Vector2) -> Array`, `to_vec2(arr: Array) -> Vector2`
+- `from_vec2i(vec: Vector2i) -> Array`, `to_vec2i(arr: Array) -> Vector2i`
+- `from_vec3(vec: Vector3) -> Array`, `to_vec3(arr: Array) -> Vector3`
+- `from_vec3i(vec: Vector3i) -> Array`, `to_vec3i(arr: Array) -> Vector3i`
 
 The `to_` functions return a zero vector when the array has the wrong number of values.
 
@@ -418,12 +578,13 @@ Depending on your choice of IDE, you might need to build the `compile_commands.j
 
 ## Tests
 
-`godot/new_script.gd` tests every function of TomlReader, TomlWriter and the Toml autoload. It is attached to the main scene, so running the project runs the tests. Failures are printed, followed by a summary per section. Set `SHOW_LOGS` at the top of the script to true to see gdtoml's log messages while the tests run.
+`godot/new_script.gd` tests every function of TomlReader, TomlWriter, TomlSerializable and the Toml autoload. The classes it uses for the TomlSerializable tests are in `godot/tests/`. It is attached to the main scene, so running the project runs the tests. Failures are printed, followed by a summary per section. Set `SHOW_LOGS` at the top of the script to true to see gdtoml's log messages while the tests run.
 
-From the command line, build the addon and run the tests headless:
+From the command line, build the addon and run the tests headless. The `--import` step lets Godot find the test classes by their `class_name`. It is only needed when a class is added or renamed, or the `.godot` folder is new:
 
 ```
 scons target=template_debug install
+.godot-editor/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot --import
 .godot-editor/Godot_v4.7.2-stable_linux.x86_64 --headless --path godot
 ```
 

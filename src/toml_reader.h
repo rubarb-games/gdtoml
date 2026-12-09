@@ -15,6 +15,9 @@
 
 #include "toml++/toml.hpp"
 
+#include "godot_cpp/classes/script.hpp"
+
+#include "toml_serializable.h"
 #include "utils.h"
 
 using namespace godot;
@@ -28,12 +31,6 @@ private:
 
     bool log_enabled = false;
 
-    template<typename... Args>
-    void log(fmt::format_string<Args...> format, Args&&... args) const {
-        std::string s = "[gdtoml.toml_reader] " + fmt::format(format, std::forward<Args>(args)...);
-        UtilityFunctions::print(utils::to_string(s));
-    }
-
     template<typename T>
     T get_value(const std::string& path, const T& default_val) const {
         if (!has_doc) {
@@ -44,7 +41,7 @@ private:
 
         if (!node) {
             if (log_enabled) {
-                log("Path '{}' was not found", path);
+                utils::log_reader("Path '{}' was not found", path);
             }
             return default_val;
         }
@@ -52,7 +49,7 @@ private:
         std::optional<T> val = node.value_exact<T>();
         if (!val) {
             if (log_enabled) {
-                log("Value at path '{}' is a {}, not a {}", path, utils::type_name(node.type()), utils::type_name(toml::impl::node_type_of<T>));
+                utils::log_reader("Value at path '{}' is a {}, not a {}", path, utils::type_name(node.type()), utils::type_name(toml::impl::node_type_of<T>));
             }
             return default_val;
         }
@@ -70,7 +67,7 @@ private:
         toml::node_view<const toml::node> node = doc.at_path(path);
         if (!node) {
             if (log_enabled) {
-                log("Path '{}' was not found.", path);
+                utils::log_reader("Path '{}' was not found.", path);
             }
             return nullptr;
         }
@@ -78,7 +75,7 @@ private:
         const toml::table* table = node.as_table();
         if (table == nullptr) {
             if (log_enabled) {
-                log("Path '{}' was found, but it's not a table.", path);
+                utils::log_reader("Path '{}' was found, but it's not a table.", path);
             }
             return nullptr;
         }
@@ -113,4 +110,7 @@ public:
 
     Dictionary get_table(const String& p_path, const Dictionary& p_default = {}) const;
     TypedArray<String> get_table_keys(const String& p_path, const TypedArray<String>& p_default = {}) const;
+
+    bool fill_instance(const String& p_path, const Ref<TomlSerializable>& p_instance) const;
+    Ref<TomlSerializable> get_instance(const String& p_path, const Ref<Script>& p_script) const;
 };

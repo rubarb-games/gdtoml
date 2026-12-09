@@ -8,6 +8,7 @@
 
 #include "toml++/toml.hpp"
 
+#include "toml_serializable.h"
 #include "utils.h"
 
 #include <memory>
@@ -20,6 +21,9 @@ class TomlWriter : public RefCounted {
 private:
     toml::table tbl;
     bool log_enabled = false;
+
+    // Stores a table at path. An empty path replaces the whole document.
+    bool store_table(const std::string& path, toml::table&& table);
 
 protected:
     static void _bind_methods();
@@ -37,4 +41,5 @@ public:
 
     bool set_array(const String& p_path, const Array& p_array);
     bool set_table(const String& p_path, const Dictionary& p_table);
+    bool set_instance(const String& p_path, const Ref<TomlSerializable>& p_instance);
 };

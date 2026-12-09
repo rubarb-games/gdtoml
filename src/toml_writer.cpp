@@ -20,6 +20,7 @@ void TomlWriter::_bind_methods() {
     
     godot::ClassDB::bind_method(D_METHOD("set_array", "path", "array"), &TomlWriter::set_array);
     godot::ClassDB::bind_method(D_METHOD("set_table", "path", "dictionary"), &TomlWriter::set_table);
+    godot::ClassDB::bind_method(D_METHOD("set_instance", "path", "instance"), &TomlWriter::set_instance);
 }
 
 // Only warnings, errors and skipped values are logged.
@@ -95,6 +96,37 @@ bool TomlWriter::set_table(const String& p_path, const Dictionary& p_dictionary)
         return false;
     }
 
+    return store_table(path, std::move(table));
+}
+
+// Instance
+
+// Stores the script variables of a TomlSerializable as a table. Values TOML
+// cannot store are passed to the instance's _to_toml() hook. Stores nothing
+// when none of the variables could be stored.
+// An empty path replaces the whole document, like set_table("").
+bool TomlWriter::set_instance(const String& p_path, const Ref<TomlSerializable>& p_instance) {
+    const std::string path = utils::to_str(p_path);
+
+    if (p_instance.is_null()) {
+        if (log_enabled) {
+            utils::log_writer("No instance was given for '{}'. Nothing was stored.", utils::display_path(path));
+        }
+        return false;
+    }
+
+    toml::table table;
+    if (utils::instance_to_toml(*p_instance.ptr(), table, path, log_enabled) == utils::SerializeResult::NONE_SERIALIZED) {
+        if (log_enabled) {
+            utils::log_writer("None of the values for '{}' could be serialized. Nothing was stored.", utils::display_path(path));
+        }
+        return false;
+    }
+
+    return store_table(path, std::move(table));
+}
+
+bool TomlWriter::store_table(const std::string& path, toml::table&& table) {
     if (path.empty()) {
         tbl = std::move(table);
         return true;

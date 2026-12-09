@@ -4,6 +4,9 @@
     "enabled_classes": [
         "RefCounted",
         "Object",
-        "OS"
+        "OS",
+        "ProjectSettings",
+        "ResourceLoader",
+        "Script"
     ]
 }

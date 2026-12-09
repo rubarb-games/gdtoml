@@ -13,7 +13,7 @@ func parse_file(p_reader: TomlReader, p_paths: Array[String]) -> int:
 			return OK
 	return ERR_CANT_OPEN
 
-func to_vec2(arr: Array[float]) -> Vector2:
+func to_vec2(arr: Array) -> Vector2:
 	if arr.size() != 2:
 		return Vector2.ZERO
 	return Vector2(arr[0], arr[1])
@@ -21,7 +21,7 @@ func to_vec2(arr: Array[float]) -> Vector2:
 func from_vec2(vec: Vector2) -> Array:
 	return [vec.x, vec.y]
 
-func to_vec2i(arr: Array[int]) -> Vector2i:
+func to_vec2i(arr: Array) -> Vector2i:
 	if arr.size() != 2:
 		return Vector2i.ZERO
 	return Vector2i(arr[0], arr[1])
@@ -29,7 +29,7 @@ func to_vec2i(arr: Array[int]) -> Vector2i:
 func from_vec2i(vec: Vector2i) -> Array:
 	return [vec.x, vec.y]
 
-func to_vec3(arr: Array[float]) -> Vector3:
+func to_vec3(arr: Array) -> Vector3:
 	if arr.size() != 3:
 		return Vector3.ZERO
 	return Vector3(arr[0], arr[1], arr[2])
@@ -37,7 +37,7 @@ func to_vec3(arr: Array[float]) -> Vector3:
 func from_vec3(vec: Vector3) -> Array:
 	return [vec.x, vec.y, vec.z]
 
-func to_vec3i(arr: Array[int]) -> Vector3i:
+func to_vec3i(arr: Array) -> Vector3i:
 	if arr.size() != 3:
 		return Vector3i.ZERO
 	return Vector3i(arr[0], arr[1], arr[2])

@@ -44,6 +44,13 @@ func _ready() -> void:
 	test_writer_logging()
 	test_round_trip()
 
+	test_serializable_write()
+	test_serializable_read()
+	test_serializable_fill()
+	test_serializable_round_trip()
+	test_serializable_nested_hooks()
+	test_serializable_logging()
+
 	test_toml_parse_file()
 	test_toml_vectors()
 
@@ -796,6 +803,336 @@ func test_round_trip() -> void:
 	check_eq(read_back(whole, false).get_table(""), original.get_table(""), "whole document survives a round trip without pruning, dates as strings")
 	check_eq(copy.get_array("enemy"), original.get_array("enemy"), "array of tables survives a round trip")
 	check_eq(copy.get_array("mixed"), original.get_array("arrays.mixed"), "mixed array survives, dates as strings")
+
+
+# ---------------------------------------------------------------------------
+# TomlSerializable
+# ---------------------------------------------------------------------------
+
+# A TestPlayer with a value in every variable.
+static func full_player() -> TestPlayer:
+	var player := TestPlayer.new()
+	player.name = "Laverne"
+	player.health = 80
+	player.speed = 3.5
+	player.alive = false
+	player.tag = &"villain"
+	player.exported = 2.0
+	player.weapon = TestWeapon.new()
+	player.weapon.name = "Sword"
+	player.weapon.damage = 7
+	player.offhand.name = "Shield"
+	player.offhand.damage = 2
+	var potion := TestItem.new()
+	potion.name = "Potion"
+	potion.count = 3
+	var key := TestItem.new()
+	key.name = "Key"
+	player.inventory = [potion, key]
+	player.by_slot = {"belt": potion}
+	player.scores = [10, 20]
+	player.levels = {1: "one", 2: "two"}
+	player.packed = PackedInt32Array([4, 5])
+	player.names = PackedStringArray(["a", "b"])
+	player.stats = {"strength": 3, "tags": ["x"]}
+	player.anything = 1.5
+	player.position = Vector2(3, 4)
+	player.waypoints = [Vector2(1, 1), Vector2(2, 2)]
+	player.color = Color.BLUE
+	player.cache = 7
+	return player
+
+
+func test_serializable_write() -> void:
+	section("TomlWriter.set_instance")
+	var writer := new_writer()
+
+	check_eq(writer.set_instance("player", full_player()), true, "set_instance")
+	var reader := read_back(writer, false)
+
+	check_eq(reader.get_string("player.name"), "Laverne", "String")
+	check_eq(reader.get_int("player.health"), 80, "int")
+	check_eq(reader.get_float("player.speed"), 3.5, "float")
+	check_eq(reader.get_bool("player.alive", true), false, "bool")
+	check_eq(reader.get_string("player.tag"), "villain", "StringName is stored as a string")
+	check_eq(reader.get_float("player.exported"), 2.0, "@export variable")
+	check_eq(reader.get_table("player.weapon"), {"name": "Sword", "damage": 7}, "nested object")
+	check_eq(reader.get_table("player.offhand"), {"name": "Shield", "damage": 2}, "nested object set in the class")
+	check_eq(reader.get_array("player.inventory"), [{"name": "Potion", "count": 3}, {"name": "Key", "count": 1}], "Array of objects")
+	check_eq(reader.get_table("player.by_slot"), {"belt": {"name": "Potion", "count": 3}}, "Dictionary of objects")
+	check_eq(reader.get_int_arr("player.scores"), [10, 20], "Array[int]")
+	check_eq(reader.get_table("player.levels"), {"1": "one", "2": "two"}, "Dictionary[int, String] keys become strings")
+	check_eq(reader.get_int_arr("player.packed"), [4, 5], "PackedInt32Array")
+	check_eq(reader.get_string_arr("player.names"), ["a", "b"], "PackedStringArray")
+	check_eq(reader.get_table("player.stats"), {"strength": 3, "tags": ["x"]}, "untyped Dictionary")
+	check_eq(reader.get_float("player.anything"), 1.5, "untyped variable")
+	check_eq(reader.get_float_arr("player.position"), [3.0, 4.0], "_to_toml converts Vector2")
+	check_eq(reader.get_array("player.waypoints"), [[1.0, 1.0], [2.0, 2.0]], "_to_toml converts Array[Vector2]")
+	check_eq(reader.exists("player.color"), false, "unsupported value without a hook is left out")
+	check_eq(reader.exists("player.target"), false, "null object is left out")
+	check_eq(reader.exists("player.cache"), false, "excluded variable is left out")
+	check_eq(reader.exists("player.MAX_HEALTH"), false, "constant is left out")
+	check_eq(reader.exists("player.created"), false, "static variable is left out")
+	var expected_keys := ["alive", "anything", "by_slot", "exported", "health", "inventory", "levels", "name",
+		"names", "offhand", "packed", "position", "scores", "speed", "stats", "tag", "waypoints", "weapon"]
+	check_eq(sorted(reader.get_table_keys("player")), expected_keys, "exactly the expected variables are stored")
+
+	# Defaults: null weapon is left out, empty containers are stored empty
+	check_eq(writer.set_instance("default", TestPlayer.new()), true, "set_instance with default values")
+	var defaults := read_back(writer, false)
+	check_eq(defaults.exists("default.weapon"), false, "null nested object is left out")
+	check_eq(defaults.get_array("default.inventory", [1]), [], "empty Array of objects is stored empty")
+
+	# Root, inheritance, nested path, overwriting
+	var root := new_writer()
+	check_eq(root.set_instance("", full_player()), true, "empty path replaces the document")
+	check_eq(read_back(root).get_string("name"), "Laverne", "root instance is stored at the top level")
+	var boss := TestBoss.new()
+	boss.phase = 3
+	check_eq(writer.set_instance("boss", boss), true, "inherited class")
+	var boss_reader := read_back(writer)
+	check_eq(boss_reader.get_int("boss.phase"), 3, "inherited class: own variable")
+	check_eq(boss_reader.get_string("boss.name"), "Bernard", "inherited class: parent variable")
+	check_eq(boss_reader.exists("boss.cache"), false, "inherited class: parent's excluded variable")
+	check_eq(writer.set_instance("a.b.c", TestWeapon.new()), true, "nested path")
+	check_eq(writer.set_instance("player", TestWeapon.new()), true, "replaces an existing table")
+	check_eq(read_back(writer).get_table("player"), {"name": "", "damage": 1}, "replaced table has only the new object")
+
+	# Inside set_array and set_table
+	var sword := TestWeapon.new()
+	sword.name = "Sword"
+	check_eq(writer.set_array("party", [sword, TestWeapon.new()]), true, "objects in set_array")
+	check_eq(read_back(writer).get_array("party"), [{"name": "Sword", "damage": 1}, {"name": "", "damage": 1}], "objects in set_array round trip")
+	check_eq(writer.set_table("slots", {"main": sword}), true, "object in set_table")
+	check_eq(read_back(writer).get_table("slots.main"), {"name": "Sword", "damage": 1}, "object in set_table round trip")
+	check_eq(writer.set_array("plain", [TestPlain.new()]), false, "object that is not a TomlSerializable is skipped")
+
+	# Invalid input
+	check_eq(writer.set_instance("nothing", null), false, "null instance")
+	check_eq(writer.set_instance("a..b", TestWeapon.new()), false, "invalid path")
+
+	# Reference cycles
+	var a := TestCycle.new()
+	var b := TestCycle.new()
+	a.name = "a"
+	b.name = "b"
+	a.other = b
+	b.other = a
+	check_eq(writer.set_instance("cycle", a), true, "reference cycle")
+	var cycle := read_back(writer)
+	check_eq(cycle.get_string("cycle.other.name"), "b", "cycle: the other object is written")
+	check_eq(cycle.exists("cycle.other.other"), false, "cycle: the reference back is left out")
+	var self_ref := TestCycle.new()
+	self_ref.other = self_ref
+	check_eq(writer.set_instance("self", self_ref), true, "object that refers to itself")
+	check_eq(read_back(writer, false).get_table("self"), {"name": ""}, "self reference is left out")
+	a.other = null # break the cycle so the objects can be freed
+	self_ref.other = null
+
+
+func test_serializable_read() -> void:
+	section("TomlReader.get_instance")
+	var writer := new_writer()
+	writer.set_instance("player", full_player())
+	var reader := read_back(writer, false)
+
+	var player: TestPlayer = reader.get_instance("player", TestPlayer)
+	check(player != null, "get_instance returns an instance")
+	if player == null:
+		return
+	check(player is TestPlayer, "instance has the requested class")
+	check_eq(player.name, "Laverne", "String")
+	check_eq(player.health, 80, "int")
+	check_eq(player.speed, 3.5, "float")
+	check_eq(player.alive, false, "bool")
+	check_eq(player.tag, &"villain", "StringName")
+	check_eq(player.exported, 2.0, "@export variable")
+	check(player.weapon is TestWeapon, "null nested object is created from its class_name")
+	check_eq([player.weapon.name, player.weapon.damage], ["Sword", 7], "created nested object is filled")
+	check_eq([player.offhand.name, player.offhand.damage], ["Shield", 2], "existing nested object is filled")
+	check_eq(player.inventory.size(), 2, "Array of objects")
+	check(player.inventory.is_typed() and player.inventory.get_typed_script() == TestItem, "Array of objects stays Array[TestItem]")
+	check_eq([player.inventory[0].name, player.inventory[0].count, player.inventory[1].name], ["Potion", 3, "Key"], "Array of objects is filled")
+	check(player.by_slot["belt"] is TestItem, "Dictionary of objects")
+	check_eq(player.by_slot["belt"].count, 3, "Dictionary of objects is filled")
+	check_eq(player.scores, [10, 20], "Array[int]")
+	check_eq(player.scores.get_typed_builtin(), TYPE_INT, "Array[int] stays typed")
+	check_eq(player.levels, {1: "one", 2: "two"}, "Dictionary[int, String] keys become ints again")
+	check_eq(player.packed, PackedInt32Array([4, 5]), "PackedInt32Array")
+	check_eq(player.names, PackedStringArray(["a", "b"]), "PackedStringArray")
+	check_eq(player.stats, {"strength": 3, "tags": ["x"]}, "untyped Dictionary")
+	check_eq(player.anything, 1.5, "untyped variable")
+	check_eq(player.position, Vector2(3, 4), "_from_toml converts Vector2")
+	check_eq(player.waypoints, [Vector2(1, 1), Vector2(2, 2)], "_from_toml converts Array[Vector2]")
+	check_eq(player.color, Color.RED, "skipped variable keeps its default")
+	check_eq(player.cache, 42, "excluded variable keeps its default")
+	check_eq(player.target, null, "variable missing from the TOML keeps its default")
+
+	# Root, inheritance, other classes
+	var root := new_writer()
+	root.set_instance("", full_player())
+	var root_player: TestPlayer = read_back(root).get_instance("", TestPlayer)
+	check_eq(root_player.name if root_player else null, "Laverne", "empty path reads the root table")
+	writer.set_instance("boss", TestBoss.new())
+	var boss: TestBoss = read_back(writer).get_instance("boss", TestBoss)
+	check_eq([boss.phase, boss.name] if boss else null, [1, "Bernard"], "inherited class")
+	var enemy: TestEnemy = reader.get_instance("player", TestEnemy)
+	check_eq([enemy.name, enemy.damage] if enemy else null, ["Laverne", 5], "a table can be read into another class")
+
+	# Invalid input
+	check(TomlReader.new().get_instance("player", TestPlayer) == null, "no document")
+	check(reader.get_instance("missing", TestPlayer) == null, "missing path")
+	check(reader.get_instance("player.name", TestPlayer) == null, "path to a value, not a table")
+	check(reader.get_instance("player", null) == null, "no class")
+	check(reader.get_instance("player", TestPlain) == null, "class that is not a TomlSerializable")
+
+
+func test_serializable_fill() -> void:
+	section("TomlReader.fill_instance")
+	var reader := new_reader("\n".join([
+		'[player]',
+		'name = "Filled"',
+		'unknown = 1',
+		'[partial]',
+		'name = "Partial"',
+		'health = "not an int"',
+		'scores = [1, "two", 3]',
+		'[nested_partial.weapon]',
+		'name = "Sword"',
+		'damage = "x"',
+		'[weapon]',
+		'name = "Axe"',
+		'[mismatch]',
+		'weapon = 5',
+		'packed = [1, 99999999999]',
+		'speed = 5',
+	]))
+
+	var player := TestPlayer.new()
+	player.health = 55
+	check_eq(reader.fill_instance("player", player), true, "fill_instance")
+	check_eq(player.name, "Filled", "value from the TOML is set")
+	check_eq(player.health, 55, "value missing from the TOML is kept")
+
+	var weapon := TestWeapon.new()
+	weapon.damage = 9
+	var same := weapon
+	check_eq(reader.fill_instance("weapon", weapon), true, "fill a nested-level table")
+	check(weapon == same, "the same object is filled, not replaced")
+	check_eq([weapon.name, weapon.damage], ["Axe", 9], "layered: kept and new values")
+
+	var partial := TestPlayer.new()
+	check_eq(reader.fill_instance("partial", partial), false, "value with the wrong type returns false")
+	check_eq(partial.name, "Partial", "other values are still set")
+	check_eq(partial.health, 100, "value with the wrong type keeps its default")
+	check_eq(partial.scores, [1, 3], "array keeps the elements with the right type")
+
+	var nested := TestPlayer.new()
+	check_eq(reader.fill_instance("nested_partial", nested), false, "nested object with a wrong value returns false")
+	check_eq(nested.weapon.name if nested.weapon else null, "Sword", "nested object is still created and filled")
+
+	var mismatch := TestPlayer.new()
+	check_eq(reader.fill_instance("mismatch", mismatch), false, "values that do not match")
+	check_eq(mismatch.weapon, null, "int for an object keeps the default")
+	check_eq(mismatch.packed, PackedInt32Array(), "int too large for PackedInt32Array keeps the default")
+	check_eq(mismatch.speed, 2.5, "int for a float keeps the default")
+
+	check_eq(reader.fill_instance("", TestEnemy.new()), true, "root table, all keys unknown or tables of the wrong kind")
+	check_eq(reader.fill_instance("missing", TestPlayer.new()), false, "missing path")
+	check_eq(reader.fill_instance("player", null), false, "null instance")
+	check_eq(TomlReader.new().fill_instance("player", TestPlayer.new()), false, "no document")
+
+
+func test_serializable_round_trip() -> void:
+	section("TomlSerializable round trip")
+	var original := full_player()
+	var writer := new_writer()
+	writer.set_instance("", original)
+	var copy: TestPlayer = read_back(writer, false).get_instance("", TestPlayer)
+	if copy == null:
+		fail("round trip", "get_instance returned null")
+		return
+
+	for property: Dictionary in original.get_property_list():
+		if not (property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE):
+			continue
+		var name: String = property.name
+		if name in ["cache", "color", "target"]:
+			continue # excluded, unsupported or null: these keep their defaults
+		var before: Variant = original.get(name)
+		var after: Variant = copy.get(name)
+		if before is TomlSerializable:
+			check_eq(inst_to_dict_plain(after), inst_to_dict_plain(before), "%s survives a round trip" % name)
+		elif before is Array and not before.is_empty() and before[0] is TomlSerializable:
+			check_eq(after.map(inst_to_dict_plain), before.map(inst_to_dict_plain), "%s survives a round trip" % name)
+		elif before is Dictionary and name == "by_slot":
+			check_eq(inst_to_dict_plain(after["belt"]), inst_to_dict_plain(before["belt"]), "%s survives a round trip" % name)
+		else:
+			check_eq(after, before, "%s survives a round trip" % name)
+
+	# Writing the copy again gives the same TOML
+	var again := new_writer()
+	again.set_instance("", copy)
+	check_eq(again.serialize(false), writer.serialize(false), "writing the copy gives the same TOML")
+
+
+# The script variables of an object, for comparing objects in tests.
+static func inst_to_dict_plain(object: Variant) -> Variant:
+	if not object is Object:
+		return object
+	var values := {}
+	for property: Dictionary in object.get_property_list():
+		if property.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+			values[property.name] = object.get(property.name)
+	return values
+
+
+func test_serializable_nested_hooks() -> void:
+	section("TomlSerializable nested hooks")
+	var route := TestRoute.new()
+	route.position = Vector2(1, 2)
+	var start := TestWaypoint.new()
+	start.name = "start"
+	start.position = Vector3(1, 2, 3)
+	var finish := TestWaypoint.new()
+	finish.name = "finish"
+	finish.position = Vector3(4, 5, 6)
+	route.waypoints = [start, finish]
+	route.loose = [{"name": "loose", "position": Vector3(7, 8, 9)}]
+
+	var writer := new_writer()
+	check_eq(writer.set_instance("route", route), true, "set_instance")
+	check_eq(route.hook_calls, [&"position"], "_to_toml only gets the class's own variables")
+
+	var reader := read_back(writer)
+	check_eq(reader.get_float_arr("route.position"), [1.0, 2.0], "Vector2 position converted by TestRoute")
+	check_eq(reader.get_float_arr("route.waypoints[0].position"), [1.0, 2.0, 3.0], "Vector3 position converted by TestWaypoint")
+	check_eq(reader.get_float_arr("route.waypoints[1].position"), [4.0, 5.0, 6.0], "second waypoint converted by TestWaypoint")
+	check_eq(reader.get_table("route.loose[0]"), {"name": "loose"}, "Vector3 inside a Dictionary is left out")
+
+	var copy: TestRoute = reader.get_instance("route", TestRoute)
+	if copy == null:
+		fail("get_instance", "returned null")
+		return
+	check_eq(copy.hook_calls, [&"position"], "_from_toml only gets the class's own variables")
+	check_eq(copy.position, Vector2(1, 2), "Vector2 position read back")
+	check_eq(copy.waypoints.size(), 2, "waypoints read back")
+	check_eq([copy.waypoints[0].name, copy.waypoints[0].position], ["start", Vector3(1, 2, 3)], "first waypoint read back as Vector3")
+	check_eq([copy.waypoints[1].name, copy.waypoints[1].position], ["finish", Vector3(4, 5, 6)], "second waypoint read back as Vector3")
+	check_eq(copy.loose, [{"name": "loose"}], "Dictionary is read back without the skipped value")
+
+
+func test_serializable_logging() -> void:
+	section("TomlSerializable logging")
+	# Logging must not change any results.
+	for enabled: bool in [true, false]:
+		var writer := TomlWriter.new()
+		writer.enable_log(enabled and SHOW_LOGS)
+		check_eq(writer.set_instance("p", full_player()), true, "set_instance with skipped values (log %s)" % enabled)
+		var reader := TomlReader.new()
+		reader.enable_log(enabled and SHOW_LOGS)
+		reader.try_parse('[p]\nname = "x"\nhealth = "y"\nunknown = 1')
+		check_eq(reader.fill_instance("p", TestPlayer.new()), false, "fill_instance with problems (log %s)" % enabled)
 
 
 # ---------------------------------------------------------------------------
