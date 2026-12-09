@@ -122,7 +122,7 @@ inline bool inject_value(toml::table& doc, const toml::path& path, T value) {
 
     // insert() inserts only if the key is not already present.
     // .second returns true when insert succeeded
-    return parent->insert(key, std::move(value)).second;
+    return parent->insert_or_assign(key, std::move(value)).second;
 }
 
 inline bool array_to_toml(const Array& array, toml::array& toml_array) {
@@ -157,27 +157,27 @@ inline bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_t
         std::string key_str = to_str(key);
         switch (value.get_type()) {
             case Variant::BOOL:
-                toml_table.insert(key_str, static_cast<bool>(value));
+                toml_table.insert_or_assign(key_str, static_cast<bool>(value));
                 break;
 
             case Variant::INT:
-                toml_table.insert(key_str, static_cast<int64_t>(value));
+                toml_table.insert_or_assign(key_str, static_cast<int64_t>(value));
                 break;
 
             case Variant::FLOAT:
-                toml_table.insert(key_str, static_cast<double>(value));
+                toml_table.insert_or_assign(key_str, static_cast<double>(value));
                 break;
 
             case Variant::STRING:
             case Variant::STRING_NAME: {
-                toml_table.insert(key_str, to_str(value));
+                toml_table.insert_or_assign(key_str, to_str(value));
                 break;
             }
 
             case Variant::DICTIONARY: {
                 toml::table nested;
                 if (dictionary_to_toml(value, nested)) {
-                    toml_table.insert(key_str, std::move(nested));
+                    toml_table.insert_or_assign(key_str, std::move(nested));
                 }
                 break;
             }
@@ -185,7 +185,7 @@ inline bool dictionary_to_toml(const Dictionary& dictionary, toml::table& toml_t
             case Variant::ARRAY: {
                 toml::array nested;
                 if (array_to_toml(value, nested)) {
-                    toml_table.insert(key_str, std::move(nested));
+                    toml_table.insert_or_assign(key_str, std::move(nested));
                 }
                 break;
             }
