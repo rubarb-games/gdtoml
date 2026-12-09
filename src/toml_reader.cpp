@@ -82,7 +82,18 @@ String TomlReader::get_string(const String& p_path, const String& p_default) con
         return p_default;
     }
 
-    return utils::to_string(get_value(utils::to_str(p_path), utils::to_str(p_default)));
+    const std::string path = utils::to_str(p_path);
+    toml::node_view<const toml::node> node = doc.at_path(path);
+
+    if (!node) {
+        if (log_enabled) {
+            log("Path '{}' was not found.", path);
+        }
+        return p_default;
+    }
+
+    const toml::value<std::string>* s = node.as_string();
+    return s ? utils::to_string(s->get()) : p_default;
 }
 
 TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedArray<String>& p_default) const {
