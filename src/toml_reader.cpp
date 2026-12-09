@@ -35,13 +35,8 @@ TomlReader::TomlReader() {
     has_doc = false;
 }
 
-void TomlReader::enable_log(const bool val) {
+void TomlReader::enable_log(bool val) {
     log_enabled = val;
-    if (log_enabled) {
-        log("Enable logging");
-    } else {
-        log("Disable logging");
-    }
 }
 
 bool TomlReader::try_parse(const String& p_content) {
@@ -131,7 +126,7 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
 
 // int
 
-int64_t TomlReader::get_int(const String& p_path, const int64_t& p_default) const {
+int64_t TomlReader::get_int(const String& p_path, int64_t p_default) const {
     if (!has_doc) {
         return p_default;
     }
@@ -180,7 +175,7 @@ TypedArray<int64_t> TomlReader::get_int_arr(const String& p_path, const TypedArr
 
 // float
 
-double TomlReader::get_float(const String& p_path, const double& p_default) const {
+double TomlReader::get_float(const String& p_path, double p_default) const {
     if (!has_doc) {
         return p_default;
     }
@@ -229,7 +224,7 @@ TypedArray<double> TomlReader::get_float_arr(const String& p_path, const TypedAr
 
 // bool
 
-bool TomlReader::get_bool(const String& p_path, const bool& p_default) const {
+bool TomlReader::get_bool(const String& p_path, bool p_default) const {
     if (!has_doc) {
         return p_default;
     }

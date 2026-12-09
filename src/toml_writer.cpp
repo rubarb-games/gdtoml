@@ -28,7 +28,7 @@ TomlWriter::TomlWriter() {
 }
 
 // Only warnings, errors and skipped values are logged.
-void TomlWriter::enable_log(const bool val) {
+void TomlWriter::enable_log(bool val) {
     log_enabled = val;
 }
 
@@ -54,15 +54,15 @@ bool TomlWriter::set_string(const String& p_path, const String& p_value) {
     return utils::inject_value(tbl, utils::to_str(p_path), utils::to_str(p_value), log_enabled);
 }
 
-bool TomlWriter::set_int(const String& p_path, const int64_t p_value) {
+bool TomlWriter::set_int(const String& p_path, int64_t p_value) {
     return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 
-bool TomlWriter::set_float(const String& p_path, const double p_value) {
+bool TomlWriter::set_float(const String& p_path, double p_value) {
     return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 
-bool TomlWriter::set_bool(const String& p_path, const bool p_value) {
+bool TomlWriter::set_bool(const String& p_path, bool p_value) {
     return utils::inject_value(tbl, utils::to_str(p_path), p_value, log_enabled);
 }
 

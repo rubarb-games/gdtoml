@@ -75,13 +75,13 @@ public:
     String get_string(const String& p_path, const String& p_default = "") const;
     TypedArray<String> get_string_arr(const String& p_path, const TypedArray<String>& p_default = {}) const;
 
-    int64_t get_int(const String& p_path, const int64_t& p_default = 0) const;
+    int64_t get_int(const String& p_path, int64_t p_default = 0) const;
     TypedArray<int64_t> get_int_arr(const String& p_path, const TypedArray<int64_t>& p_default = {}) const;
 
-    double get_float(const String& p_path, const double& p_default = 0.0) const;
+    double get_float(const String& p_path, double p_default = 0.0) const;
     TypedArray<double> get_float_arr(const String& p_path, const TypedArray<double>& p_default = {}) const;
 
-    bool get_bool(const String& p_path, const bool& p_default = false) const;
+    bool get_bool(const String& p_path, bool p_default = false) const;
     TypedArray<bool> get_bool_arr(const String& p_path, const TypedArray<bool>& p_default = {}) const;
 
     Array get_array(const String& p_path, const Array& p_default = {}) const;
