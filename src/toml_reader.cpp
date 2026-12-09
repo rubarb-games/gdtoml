@@ -90,7 +90,7 @@ TypedArray<String> TomlReader::get_string_arr(const String& p_path, const TypedA
         return p_default;
     }
 
-    const std::string& path = utils::to_str(p_path);
+    const std::string path = utils::to_str(p_path);
     toml::node_view<const toml::node> node = doc.at_path(path);
 
     if (!node) {
