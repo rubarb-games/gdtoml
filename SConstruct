@@ -103,6 +103,12 @@ Run the following command to download godot-cpp:
 
 env = SConscript("godot-cpp/SConstruct", {"api_version": 4.5, "env": env})
 
+# godot-cpp links libgcc/libstdc++ statically on Linux (use_static_cpp=yes).
+# Keep those bundled symbols out of our exported symbol table, otherwise they
+# can interpose with the libstdc++ already loaded in the Godot process.
+if env["platform"] == "linux" and env.get("use_static_cpp", True):
+    env.Append(LINKFLAGS=["-Wl,--exclude-libs,ALL"])
+
 env.Append(
     CPPDEFINES=["FMT_HEADER_ONLY", "TOML_EXCEPTIONS=0"],
     CPPPATH = [
