@@ -35,6 +35,7 @@ func _ready() -> void:
 
 	test_writer_serialize()
 	test_writer_scalars()
+	test_writer_multiline_strings()
 	test_writer_paths()
 	test_writer_overwrite()
 	test_writer_set_array()
@@ -499,6 +500,32 @@ func test_writer_scalars() -> void:
 	check(is_nan(reader.get_float("not_a_number")), "nan round trip")
 	check_eq(reader.get_bool("yes"), true, "true round trip")
 	check_eq(reader.get_bool("no", true), false, "false round trip")
+
+
+func test_writer_multiline_strings() -> void:
+	section("TomlWriter multi-line strings")
+	# TOML trims a newline directly after the opening """, so leading
+	# newlines must survive serialize() and a read back.
+	var cases := {
+		"leading": "\nstarts with a newline",
+		"two_leading": "\n\ntwo leading newlines",
+		"only_newline": "\n",
+		"trailing": "ends with a newline\n",
+		"both": "\nwrapped in newlines\n",
+		"crlf_first": "\r\nstarts with crlf",
+		"quotes": "\nquote \"\"\" inside\n",
+	}
+	var writer := new_writer()
+	for key: String in cases:
+		check_eq(writer.set_string(key, cases[key]), true, "set_string %s" % key)
+	writer.set_array("arr", ["\nin an array", "plain"])
+	writer.set_table("tbl", {"text": "\nin a table"})
+
+	var reader := read_back(writer)
+	for key: String in cases:
+		check_eq(reader.get_string(key), cases[key], "%s round trip" % key)
+	check_eq(reader.get_string_arr("arr"), ["\nin an array", "plain"], "leading newline in an array")
+	check_eq(reader.get_string("tbl.text"), "\nin a table", "leading newline in a table")
 
 
 func test_writer_paths() -> void:

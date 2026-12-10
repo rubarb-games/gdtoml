@@ -244,6 +244,10 @@ TOML_IMPL_NAMESPACE_START
 		{
 			const auto quot = multi_line ? R"(''')"sv : R"(')"sv;
 			print_unformatted(quot);
+			// gdtoml patch: TOML trims a newline directly after an opening ''',
+			// so emit one ourselves to keep leading newlines in the value.
+			if (multi_line)
+				print_unformatted("\n"sv);
 			print_unformatted(str);
 			print_unformatted(quot);
 			return;
@@ -251,6 +255,10 @@ TOML_IMPL_NAMESPACE_START
 
 		// anything from here down is a non-literal string, so requires iteration and escaping.
 		print_unformatted(multi_line ? R"(""")"sv : R"(")"sv);
+		// gdtoml patch: TOML trims a newline directly after an opening """,
+		// so emit one ourselves to keep leading newlines in the value.
+		if (multi_line)
+			print_unformatted("\n"sv);
 
 		// ascii fast path
 		if (!(traits & formatted_string_traits::non_ascii))
